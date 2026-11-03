@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stock Tacquet : connexion</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="ph">
+  <div class="ph-top"><img src="/logo.png" alt="Tacquet"><h2>Stock</h2></div>
+  <p class="muted">Connectez-vous avec votre compte du Hub (email professionnel).</p>
+  <form id="f" autocomplete="on">
+    <label class="f">Email<input type="email" name="identifier" autocomplete="username" inputmode="email" autocapitalize="none" required></label>
+    <label class="f">Mot de passe<input type="password" name="password" autocomplete="current-password" required></label>
+    <p class="err" id="err" role="alert"></p>
+    <button class="big take" id="go" type="submit">Se connecter</button>
+    <p class="muted small">Vous restez connecté 30 jours sur ce téléphone.</p>
+  </form>
+</main>
+<script src="/assets/common.js"></script>
+<script>
+  const f = document.getElementById('f');
+  const err = document.getElementById('err');
+  const go = document.getElementById('go');
+  const next = new URLSearchParams(location.search).get('next');
+  // Only local addresses: no redirection to another site after login.
+  const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/m';
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    go.disabled = true;
+    try {
+      const res = await fetch('/m/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: f.identifier.value, password: f.password.value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Connexion impossible.');
+      location.href = target;
+    } catch (ex) {
+      err.textContent = ex.message === 'Failed to fetch' ? 'Pas de réseau : vérifiez le Wi-Fi.' : ex.message;
+      go.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

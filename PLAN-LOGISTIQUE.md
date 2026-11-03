@@ -328,12 +328,24 @@ de semaine donne un écart nul ou expliqué.
   imprime les QR. Les codes QR sont générés par le serveur (pas saisis à la main).
 - Pas d'Excel de départ : les articles sont créés dans l'app (import Excel
   conservé en option).
+- Pas de nom interne pour le serveur : on tourne sur l'IP 192.168.0.134. Un
+  déménagement serait rare ; au pire on réimprime les étiquettes.
+- Inventaire/correction : `gestionnaire` seulement. Correction = mouvement
+  inverse (colonne `corrige_id`), une seule fois par mouvement.
+- Seuil : « à commander » quand le total est **inférieur ou égal** au seuil.
 - Côté Hub (fait) : `remote-host.js` générique, clés `stock`/`machines`/
   `vehicules` prévues, app `stock` déclarée dans `schema.sql`.
 
 ## 10. Avancement
 
-- [ ] Phase 1 : stock consommables + QR (armoire bleue R&D en pilote)
+- [~] Phase 1 : stock consommables + QR (armoire bleue R&D en pilote)
+  - [x] Serveur `logistique/`, base, mouvements, API, import/export Excel, étiquettes PDF
+  - [x] Pages bureau (`/stock`) et téléphone (`/m`), app « Stock » dans le Hub
+  - [x] Tests : 19 API + navigateur + vrai Hub + décodage du QR (voir HANDOFF §14)
+  - [x] Installation sur 134 préparée (`dist/tacquet-134`), sauvegarde quotidienne
+  - [ ] Mise en service sur 134 + release du Hub
+  - [ ] Essai réel iPhone + Android, étiquette imprimée et scannée
+  - [ ] Pilote armoire bleue R&D une semaine, inventaire de fin de semaine
 - [ ] Phase 2 : commandes fournisseurs, matière
 - [ ] Phase 3 : parc machines
 - [ ] Phase 4 : véhicules et réservations

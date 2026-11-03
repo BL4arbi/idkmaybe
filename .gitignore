@@ -16,3 +16,7 @@ backend/uploads/*
 
 # Apps copied in at build time (contains QHSE database credentials).
 frontend/apps/
+
+# Logistics server: uploads and test captures stay local.
+logistique/uploads/
+logistique/e2e-shots/

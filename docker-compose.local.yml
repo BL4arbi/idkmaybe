@@ -8,6 +8,8 @@ services:
     environment:
       POSTGRES_PASSWORD: localtest
       POSTGRES_DB: tacquet_hub
+    ports:
+      - "5543:5432"   # tests de logistique/ depuis ce PC (jamais exposé sur le serveur)
     volumes:
       - hub-local-db:/var/lib/postgresql/data
     healthcheck:
@@ -28,6 +30,24 @@ services:
     volumes:
       - hub-local-uploads:/app/uploads
 
+  # Serveur logistique (stock, QR) : sa base tacquet_logistique est créée au démarrage.
+  logistique:
+    build: ./logistique
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://postgres:localtest@db:5432/tacquet_logistique
+      HUB_API_URL: http://api:4100
+      PUBLIC_URL: http://localhost:4200
+    ports:
+      - "4200:4200"
+    volumes:
+      - logistique-local-uploads:/app/uploads
+
 volumes:
+  logistique-local-uploads:
   hub-local-db:
   hub-local-uploads:

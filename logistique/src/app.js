@@ -1,0 +1,97 @@
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import 'dotenv/config';
+
+import { hubUrl, requireApp, messagePage } from './auth.js';
+import { HttpError, wrap } from './utils.js';
+import api from './routes/api.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pub = path.join(__dirname, '..', 'public');
+const THIRTY_DAYS = 30 * 24 * 3600;
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', false);
+
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
+app.use('/assets', express.static(path.join(pub, 'assets'), { maxAge: '5m' }));
+app.get('/logo.png', (_req, res) => res.sendFile(path.join(pub, 'logo.png')));
+
+app.use('/api', express.json({ limit: '1mb' }), api);
+
+// ── Phone login: the Hub's email + password, relayed to the Hub ──────────
+const attempts = new Map(); // ip -> [timestamps]
+function tooManyAttempts(ip) {
+  const now = Date.now();
+  const recent = (attempts.get(ip) || []).filter((t) => now - t < 5 * 60_000);
+  attempts.set(ip, recent);
+  return recent.length >= 10;
+}
+
+app.get('/m/login', (_req, res) => res.sendFile(path.join(pub, 'login.html')));
+
+app.post('/m/login', express.json({ limit: '10kb' }), wrap(async (req, res) => {
+  const ip = req.socket.remoteAddress;
+  if (tooManyAttempts(ip)) throw new HttpError(429, 'Trop de tentatives. Réessayez dans quelques minutes.');
+  const { identifier, password } = req.body || {};
+  if (!identifier || !password) throw new HttpError(400, 'Email et mot de passe obligatoires.');
+  let hub;
+  try {
+    hub = await fetch(`${hubUrl()}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    throw new HttpError(503, 'Le serveur du Hub ne répond pas.');
+  }
+  const body = await hub.json().catch(() => ({}));
+  if (!hub.ok) {
+    if (hub.status === 401) attempts.get(ip).push(Date.now());
+    throw new HttpError(hub.status === 401 || hub.status === 403 ? hub.status : 502, body.error || 'Connexion impossible.');
+  }
+  if (!(body.apps || []).some((a) => a.key === 'stock')) {
+    throw new HttpError(403, 'Votre compte n’a pas accès à l’application Stock. Demandez-le à l’administrateur du Hub.');
+  }
+  if (body.user?.must_change_password) {
+    throw new HttpError(403, 'Changez d’abord votre mot de passe temporaire dans le Hub (sur le PC), puis reconnectez-vous ici.');
+  }
+  res.setHeader('Set-Cookie',
+    `lg_session=${encodeURIComponent(body.token)}; Max-Age=${THIRTY_DAYS}; Path=/; HttpOnly; SameSite=Lax`);
+  res.json({ ok: true });
+}));
+
+app.post('/m/logout', (_req, res) => {
+  res.setHeader('Set-Cookie', 'lg_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax');
+  res.json({ ok: true });
+});
+
+// ── Pages ────────────────────────────────────────────────
+const stockPage = requireApp('stock', 'user', { html: true });
+app.get('/stock', stockPage, (_req, res) => res.sendFile(path.join(pub, 'stock.html')));
+app.get(['/m', '/m/article/:code', '/m/emplacement/:code'], stockPage, (_req, res) => res.sendFile(path.join(pub, 'm.html')));
+
+// What the QR codes hold: PUBLIC_URL/q/CODE. The first letter says what it is.
+app.get('/q/:code', (req, res) => {
+  const code = req.params.code.toUpperCase();
+  const target = { C: 'article', E: 'emplacement' }[code[0]];
+  if (!target || !/^[A-Z]\d{5,}$/.test(code)) {
+    return res.status(404).type('html').send(messagePage('Étiquette inconnue.'));
+  }
+  res.redirect(`/m/${target}/${code}`);
+});
+
+app.get('/', (_req, res) => res.redirect('/m'));
+
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, _next) => {
+  if (err.type === 'entity.parse.failed') err = new HttpError(400, 'Requête illisible.');
+  if (err.type === 'entity.too.large') err = new HttpError(413, 'Fichier trop volumineux.');
+  if (!err.status) console.error(err);
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'Erreur interne du serveur' });
+});
+
+export default app;

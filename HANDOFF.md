@@ -341,3 +341,49 @@ servies par un serveur du réseau, affichées dans une vue du Hub avec le cookie
 Les clés `stock`, `machines` et `vehicules` sont **déjà prévues côté Hub** : une
 app n'apparaît dans les tuiles que si la clé existe dans `schema.sql` et que
 l'admin l'a attribuée. Voir [PLAN-LOGISTIQUE.md](PLAN-LOGISTIQUE.md).
+
+## 14. Serveur logistique (Stock, puis Parc machines et Véhicules)
+
+Dossier `logistique/` : service Node (Express + `pg`) sur **192.168.0.134:4200**,
+base **`tacquet_logistique`** (même Postgres que le Hub, créée au premier
+démarrage). Il sert ses propres pages : `/stock` (affichée dans le Hub, app
+« Stock ») et `/m/...` (téléphone). Plan complet : [PLAN-LOGISTIQUE.md](PLAN-LOGISTIQUE.md).
+
+- **Connexion** : jeton du Hub (cookie `hub_token` posé par le Hub, ou cookie
+  `lg_session` de la connexion téléphone), vérifié auprès de
+  `GET {HUB_API_URL}/api/auth/me`, gardé 15 s en mémoire. Pas de compte propre :
+  rôles `user` / `gestionnaire` donnés dans Administration du Hub (app « Stock »).
+- **Règle centrale** : jamais de quantité modifiée à la main. Tout passe par la
+  table `mouvements` (entrée, sortie, transfert, inventaire, correction) ;
+  `stock_actuel` est mise à jour dans la même transaction. Pas de suppression :
+  on corrige par un mouvement inverse, on désactive (`actif = false`).
+- **QR codes** : le QR contient `PUBLIC_URL/q/CODE` (ex. `http://192.168.0.134:4200/q/C00042`),
+  lu par l'appareil photo du téléphone, sans appli. Si l'adresse du serveur change
+  un jour, il faudra réimprimer les étiquettes (changer `PUBLIC_URL`).
+- **Étiquettes** : PDF A4 3×7 ou une par page, générés par le serveur
+  (gestionnaire : onglet Articles → cocher → « Étiquettes QR »).
+- **Vérifier la cohérence** : `docker exec tacquet-logistique npm run verifier-stock`
+  recalcule tout depuis le journal et signale les écarts.
+
+Installation / mise à jour sur 134 : `INSTALLER.bat` (étape 2/3). Elle reprend
+l'accès Postgres du Hub, crée la base si besoin, **sauvegarde la base avant une
+mise à jour**, remet l'ancienne version si le nouveau serveur ne répond pas, ouvre
+le port 4200 et planifie la **sauvegarde quotidienne** (2 h, 30 jours gardés dans
+`C:	acquet-logistique-sauvegardes`, script `sauvegarde-logistique.ps1`). Une panne
+de cette étape ne touche ni le Hub ni le Tracker.
+
+Tests (toujours en local, jamais sur 134) :
+
+```bash
+docker compose -f docker-compose.local.yml up -d --build   # Hub API + base + logistique
+cd logistique && npm install
+npm test                                  # 19 tests API (rôles, concurrence, double envoi, import/export…)
+npm i --no-save puppeteer-core jsqr pngjs
+node tests/e2e-ui.mjs                     # navigateur : téléphone (QR, Prendre) + bureau
+node tests/e2e-hub.mjs                    # le vrai Hub Electron ouvre l'app Stock
+node tests/qr-decode.mjs                  # le QR contient bien PUBLIC_URL/q/CODE
+```
+
+Reste à faire à la main avant mise en service : essai sur un vrai iPhone et un
+vrai Android sur le Wi-Fi, impression et lecture d'une vraie étiquette, mise en
+service sur 134, release du Hub (la tuile « Stock » n'apparaît qu'après).
