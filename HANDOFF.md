@@ -280,9 +280,10 @@ revenir au serveur 192.168.0.134. Arrêt : `docker compose -f docker-compose.loc
 Le Tracker ouvert dans le Hub demande une session à son serveur
 (`POST /api/auth/hub-login`, ajouté dans `C:\thomas_app\backend`). Ce serveur
 interroge l'API du Hub pour savoir qui est la personne et son rôle, puis ouvre
-une session sur **son compte Tracker existant (même email)**. Lecture seule sur
-la base du Tracker : aucun compte créé ni modifié ; le rôle du Hub s'applique
-en mémoire, `users.role` reste tel quel.
+une session sur **son compte Tracker (même email)**. S'il n'en a pas, le compte
+est **créé à la première ouverture** (email vérifié, mot de passe aléatoire :
+on passe par le Hub). Rien d'autre n'est créé ni modifié dans la base du
+Tracker ; le rôle du Hub s'applique en mémoire, `users.role` reste tel quel.
 
 Tant que le serveur du Tracker sur 192.168.0.134 n'a pas cette mise à jour, le
 Tracker s'ouvre dans le Hub sur **son écran de connexion habituel** (comme
@@ -297,3 +298,46 @@ avant). Variable facultative du serveur Tracker : `HUB_API_URL` (par défaut
 - Le Tracker garde son bouton « Mode sombre / Mode jour » et sa déconnexion
   (qui affiche son écran de connexion, sans sortir du Hub).
 - Measure charge pdf.js et jsPDF depuis Internet, comme avant.
+
+## 12. Assistant Tacquet (chat Streamlit)
+
+L'assistant n'est pas copié dans le Hub : c'est une appli web (Python,
+Streamlit, Ollama) qui tourne sur **un poste du réseau** (`lancer_chat.bat`,
+port 8502). Le Hub l'affiche dans sa vue, comme une page.
+
+- Adresse utilisée par le Hub : `http://192.168.0.75:8502` par défaut (PC de
+  L. Boutouil, où tournent Ollama et le GPU ; à changer lors du passage sur AWS)
+  (`DEFAULT_ASSISTANT_URL` dans `electron/apps/remote-host.js`). Pour un
+  poste : `"assistantUrl"` dans `config.json` (voir §9).
+- Connexion automatique : le Hub envoie sa session dans un cookie `hub_token`
+  (jamais dans l'adresse). `hub_sso.py` (dossier de l'assistant) la vérifie
+  auprès de l'API du Hub (`HUB_URL` dans son `config.py`) : pas d'accès
+  « Assistant Tacquet » dans le Hub → refusé.
+- Compte : retrouvé par l'email (colonne `email` ajoutée à `users` dans
+  `data/agent.db`, rien d'autre ne change), sinon par l'identifiant (le compte
+  `admin` du Hub retrouve le compte `admin` de l'assistant et ses
+  conversations), sinon créé. Le rôle (user / admin = panneau admin) vient du
+  Hub pour la connexion, sans écrire en base.
+- Ouvert dans un navigateur (`http://poste:8502`), l'assistant garde son écran
+  de connexion et ses comptes, comme avant. Si l'API du Hub est injoignable,
+  il affiche aussi son écran de connexion.
+- Dans le Hub, son bouton « Déconnexion » est masqué : on se déconnecte du Hub.
+- Serveur de l'assistant arrêté : le Hub affiche « L'Assistant Tacquet est
+  injoignable ».
+
+## 13. Apps web sur le réseau (modèle `remote`)
+
+L'Assistant, et plus tard Stock / Parc machines / Véhicules, sont des pages web
+servies par un serveur du réseau, affichées dans une vue du Hub avec le cookie
+`hub_token` (`electron/apps/remote-host.js`). Ajouter une app de ce type :
+
+1. Clé + rôles dans `schema.sql` (§4.1), redémarrer l'API.
+2. Entrée `{ remote: true, label, startHint }` dans `DEFS` (`apps/index.js`) et
+   son adresse dans `remoteUrls` (`main.js`).
+3. Adresses par défaut dans `remote-host.js` ; surcharge par poste dans
+   `config.json` : `"assistantUrl"`, `"logistiqueUrl"` (le Hub y ajoute
+   `/stock`, `/machines`, `/vehicules`).
+
+Les clés `stock`, `machines` et `vehicules` sont **déjà prévues côté Hub** : une
+app n'apparaît dans les tuiles que si la clé existe dans `schema.sql` et que
+l'admin l'a attribuée. Voir [PLAN-LOGISTIQUE.md](PLAN-LOGISTIQUE.md).

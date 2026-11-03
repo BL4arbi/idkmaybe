@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS apps (
 INSERT INTO apps (key, name, description, roles, sort_order) VALUES
   ('measure', 'Tacquet Measure',         'Mesure sur plan',                       ARRAY['user'],                1),
   ('qhse',    'QHSE',                    'Formations, habilitations, EPI, visites', ARRAY['user', 'admin'],     2),
-  ('tracker', 'SolidWorks Team Tracker', 'Suivi des chantiers et des pièces',     ARRAY['engineer', 'manager'], 3)
+  ('tracker', 'SolidWorks Team Tracker', 'Suivi des chantiers et des pièces',     ARRAY['engineer', 'manager'], 3),
+  ('assistant', 'Assistant Tacquet',     'Consultations clients, archive des affaires', ARRAY['user', 'admin'], 4),
+  ('stock',   'Stock',                   'Consommables, QR codes, alertes',       ARRAY['user', 'gestionnaire'], 5)
 ON CONFLICT (key) DO UPDATE SET
   name = EXCLUDED.name,
   description = EXCLUDED.description,

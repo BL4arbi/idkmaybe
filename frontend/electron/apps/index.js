@@ -8,6 +8,7 @@ const { app, WebContentsView } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const qhseHost = require('./qhse-host');
+const remoteHost = require('./remote-host');
 
 const appsDir = path.join(__dirname, '..', '..', 'apps');
 const preloads = path.join(__dirname, '..', 'preloads');
@@ -27,6 +28,28 @@ const DEFS = {
     preload: path.join(preloads, 'qhse.js'),
     legacyUserData: 'qhse-tacquet',
   },
+  // Web apps on the network, opened with the Hub login (see remote-host.js).
+  // Their address comes from `remoteUrls` (main.js).
+  assistant: {
+    remote: true,
+    label: 'L’Assistant Tacquet',
+    startHint: 'Il doit être lancé sur le poste qui l’héberge (lancer_chat.bat).',
+  },
+  stock: {
+    remote: true,
+    label: 'Stock',
+    startHint: 'Le serveur logistique doit être démarré sur 192.168.0.134 (conteneur tacquet-logistique).',
+  },
+  machines: {
+    remote: true,
+    label: 'Parc machines',
+    startHint: 'Le serveur logistique doit être démarré sur 192.168.0.134 (conteneur tacquet-logistique).',
+  },
+  vehicules: {
+    remote: true,
+    label: 'Véhicules',
+    startHint: 'Le serveur logistique doit être démarré sur 192.168.0.134 (conteneur tacquet-logistique).',
+  },
 };
 
 // First time an app runs in the Hub: bring over what the standalone app
@@ -34,6 +57,7 @@ const DEFS = {
 // Read-only on the old folder; skipped once the Hub has its own copy.
 function importLegacyStorage(key) {
   const def = DEFS[key];
+  if (!def.legacyUserData) return;
   const target = path.join(app.getPath('userData'), 'Partitions', `app-${key}`, 'Local Storage');
   const source = path.join(app.getPath('appData'), def.legacyUserData, 'Local Storage');
   if (fs.existsSync(target) || !fs.existsSync(source)) return;
@@ -56,8 +80,9 @@ function errorPage(title, detail) {
 }
 
 class AppManager {
-  constructor({ window, log, onLogoutRequest }) {
+  constructor({ window, log, onLogoutRequest, remoteUrls }) {
     this.window = window;
+    this.remoteUrls = remoteUrls || {};
     this.log = log;
     this.onLogoutRequest = onLogoutRequest;
     this.views = new Map();
@@ -128,6 +153,16 @@ class AppManager {
         this.log('error', `qhse load: ${err.stack || err}`);
         wc.loadURL(errorPage('QHSE n’a pas pu démarrer', err.message));
       }
+    } else if (def.remote) {
+      remoteHost.load({
+        view,
+        url: this.remoteUrls[key],
+        token: this.hub.token,
+        label: def.label,
+        startHint: def.startHint,
+        onError: (detail) => wc.loadURL(errorPage(`${def.label} est injoignable`, detail)),
+        log: this.log,
+      });
     } else {
       wc.loadFile(def.entry);
     }
@@ -191,6 +226,7 @@ class AppManager {
     if (!view) return;
     this.views.delete(key);
     if (key === 'qhse') qhseHost.unload();
+    if (DEFS[key].remote) remoteHost.unload(view, this.remoteUrls[key]);
     if (this.activeKey === key) this.activeKey = null;
     this.window.contentView.removeChildView(view);
     view.webContents.close();

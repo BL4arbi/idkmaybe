@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const updater = require('./updater');
 const { AppManager } = require('./apps');
 const trackerHost = require('./apps/tracker-host');
+const remoteHost = require('./apps/remote-host');
 
 // Where the Hub API runs. Can be overridden per PC (tests, server move)
 // with a config.json in the userData folder: { "serverUrl": "http://..." }
@@ -27,6 +28,17 @@ const config = readConfig();
 const serverUrl = (process.env.HUB_SERVER_URL || config.serverUrl || DEFAULT_SERVER_URL).replace(/\/+$/, '');
 // The Tracker's own server (same override mechanism: "trackerApiUrl").
 const trackerApiUrl = (process.env.HUB_TRACKER_URL || config.trackerApiUrl || trackerHost.DEFAULT_TRACKER_API).replace(/\/+$/, '');
+// Web apps on the network, same mechanism: "assistantUrl" (Streamlit chat) and
+// "logistiqueUrl" (one server, one page per app: stock, machines, véhicules).
+const trimSlash = (u) => u.replace(/\/+$/, '');
+const assistantUrl = trimSlash(process.env.HUB_ASSISTANT_URL || config.assistantUrl || remoteHost.DEFAULT_ASSISTANT_URL);
+const logistiqueUrl = trimSlash(process.env.HUB_LOGISTIQUE_URL || config.logistiqueUrl || remoteHost.DEFAULT_LOGISTIQUE_URL);
+const remoteUrls = {
+  assistant: assistantUrl,
+  stock: `${logistiqueUrl}/stock`,
+  machines: `${logistiqueUrl}/machines`,
+  vehicules: `${logistiqueUrl}/vehicules`,
+};
 
 let mainWindow = null;
 let apps = null; // AppManager, created with the window
@@ -189,6 +201,7 @@ function createWindow() {
   apps = new AppManager({
     window: win,
     log,
+    remoteUrls,
     // "Déconnexion" inside an app (QHSE) logs out of the Hub.
     onLogoutRequest: () => win.webContents.send('hub:logout-request'),
   });
