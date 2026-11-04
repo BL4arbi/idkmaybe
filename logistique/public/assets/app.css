@@ -108,6 +108,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .ph-top img { height: 24px; }
 .ph input[type=search], .ph input[type=text], .ph input[type=email], .ph input[type=password], .ph select, .ph textarea { font-size: 17px; padding: 12px; width: 100%; }
 .card { display: block; text-decoration: none; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
+.card.row { display: flex; align-items: center; gap: 12px; }
 .card .t { color: var(--text-h); font-weight: 600; font-size: 16px; }
 .card .q { font-size: 18px; font-weight: 700; color: var(--text-h); white-space: nowrap; }
 .hero { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
