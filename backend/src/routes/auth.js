@@ -49,6 +49,13 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   res.json({ user: publicUser(req.user), apps: await appsForUser(req.user.id) });
 }));
 
+// Staff directory (names only): lets apps offer a "pick a person" list, e.g. to book a vehicle
+// for a colleague. Any signed-in user may read it; no email, no access details.
+router.get('/annuaire', requireAuth, wrap(async (_req, res) => {
+  const { rows } = await pool.query('SELECT id, full_name FROM users WHERE active ORDER BY full_name');
+  res.json(rows);
+}));
+
 router.post('/change-password', requireAuth, wrap(async (req, res) => {
   const { current_password, new_password } = req.body || {};
   if (!current_password || !new_password) {

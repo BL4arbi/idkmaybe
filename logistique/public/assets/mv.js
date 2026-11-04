@@ -141,14 +141,18 @@
       sheet('Réserver',
         `<label class="f" style="margin-top:12px">Du<input type="datetime-local" id="rd" value="${toInput(s)}"></label>
          <label class="f">Au<input type="datetime-local" id="rf" value="${toInput(f)}"></label>
+         <label class="f">Réservé pour<select id="rp"><option value="">Moi (${esc(me.nom)})</option></select></label>
          <label class="f">N° d’affaire / intervention (facultatif)<input type="text" id="ra" autocomplete="off"></label>`,
         async () => {
           const rd = document.getElementById('rd').value;
           const rf = document.getElementById('rf').value;
           if (!rd || !rf) throw new Error('Indiquez le début et la fin.');
-          await api('POST', `/vehicules/${v.id}/reservations`, { debut: new Date(rd).toISOString(), fin: new Date(rf).toISOString(), affaire: document.getElementById('ra').value });
+          await api('POST', `/vehicules/${v.id}/reservations`, { debut: new Date(rd).toISOString(), fin: new Date(rf).toISOString(), affaire: document.getElementById('ra').value, pour_ref: document.getElementById('rp').value || undefined });
           finish('Réservation enregistrée', `${v.plaque} · ${when(new Date(rd))}`);
         }, 'put', 'Réserver');
+      api('GET', '/vehicules/personnel').then((d) => {
+        document.getElementById('rp')?.insertAdjacentHTML('beforeend', d.personnel.filter((p) => p.nom !== me.nom).map((p) => `<option value="${esc(p.ref)}">${esc(p.nom)}</option>`).join(''));
+      }).catch(() => {});
     };
 
     render();

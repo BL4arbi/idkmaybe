@@ -141,17 +141,24 @@
       <label class="f">Véhicule<select id="rv" ${resa ? 'disabled' : ''}>${vehicules.filter((v) => v.actif && (v.etat === 'disponible' || (resa && v.id === resa.vehicule_id))).map((v) => `<option value="${v.id}" ${v.id === (vehicule_id || resa?.vehicule_id) ? 'selected' : ''}>${esc(v.plaque)} · ${esc(v.modele || '')}${v.attribution ? ' (' + esc(v.attribution) + ')' : ''}</option>`).join('')}</select></label>
       <div class="cols"><label class="f">Du<input type="datetime-local" id="rd" value="${toInput(s)}"></label><label class="f">Au<input type="datetime-local" id="rf" value="${toInput(f)}"></label></div>
       <div class="cols"><label class="f">N° d’affaire / intervention<input id="ra" value="${esc(resa?.affaire || '')}"></label><label class="f">Motif<input id="rm" value="${esc(resa?.motif || '')}"></label></div>
-      ${isManager() && !resa ? '<label class="f">Réservé pour (si ce n’est pas vous)<input id="rp" placeholder="ex. Sylvain Lebrun"></label>' : ''}
+      ${resa ? '' : '<label class="f">Réservé pour<select id="rp"><option value="">Moi (' + esc(me.nom) + ')</option></select></label><label class="f" id="rpo" hidden>Nom de la personne<input id="rpt" placeholder="ex. intérimaire, sous-traitant"></label>'}
       <p class="err" id="err"></p>
       <div class="row"><button class="btn primary" id="ok">${resa ? 'Enregistrer' : 'Réserver'}</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
     m.querySelector('#no').onclick = closeModal;
+    const rp = m.querySelector('#rp');
+    if (rp) {
+      api('GET', '/vehicules/personnel').then((d) => {
+        rp.insertAdjacentHTML('beforeend', d.personnel.filter((p) => p.nom !== me.nom).map((p) => `<option value="${esc(p.ref)}">${esc(p.nom)}</option>`).join('') + (isManager() ? '<option value="__autre">Autre personne (saisir un nom)…</option>' : ''));
+      }).catch(() => {});
+      rp.onchange = () => { m.querySelector('#rpo').hidden = rp.value !== '__autre'; };
+    }
     m.querySelector('#ok').onclick = async (ev) => {
       const body = { debut: new Date(m.querySelector('#rd').value).toISOString(), fin: new Date(m.querySelector('#rf').value).toISOString(), affaire: m.querySelector('#ra').value, motif: m.querySelector('#rm').value };
       if (m.querySelector('#rd').value === '' || m.querySelector('#rf').value === '') { m.querySelector('#err').textContent = 'Indiquez le début et la fin.'; return; }
       ev.target.disabled = true;
       try {
         if (resa) await api('PATCH', '/vehicules/reservations/' + resa.id, { ...body, version: resa.version });
-        else { if (m.querySelector('#rp')?.value) body.pour = m.querySelector('#rp').value; await api('POST', `/vehicules/${m.querySelector('#rv').value}/reservations`, body); }
+        else { const w = m.querySelector('#rp')?.value; if (w === '__autre') body.pour = m.querySelector('#rpt').value; else if (w) body.pour_ref = w; await api('POST', `/vehicules/${m.querySelector('#rv').value}/reservations`, body); }
         closeModal(); toast(resa ? 'Réservation modifiée' : 'Réservation enregistrée');
         show();
       } catch (e) { m.querySelector('#err').textContent = e.message; ev.target.disabled = false; }

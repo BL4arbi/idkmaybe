@@ -208,3 +208,21 @@ test('étiquettes et QR des véhicules', async () => {
   assert.equal(q.status, 302);
   assert.equal(q.headers.get('location'), `/m/vehicule/${v.code}`);
 });
+
+test('réservation pour un collègue choisi dans la liste du personnel', async () => {
+  const lst = (await api('GET', '/vehicules/personnel', { token: u1.token })).data;
+  assert.ok(Array.isArray(lst.personnel) && lst.personnel.length > 0, 'liste du personnel disponible (Hub en secours)');
+  const me = lst.personnel.find((p) => p.nom === u1.nom);
+  const other = lst.personnel.find((p) => p.nom !== u1.nom);
+  assert.ok(me && other);
+  const v = (await api('POST', '/vehicules', { token: mgr.token, body: { plaque: `PR-${Math.floor(Math.random() * 900 + 100)}-ZZ`, modele: 'PERSONNEL' } })).data;
+  const day = (n) => new Date(Date.now() + n * 86400000).toISOString();
+  const r = await api('POST', `/vehicules/${v.id}/reservations`, { token: u1.token, body: { debut: day(1), fin: day(2), pour_ref: other.ref } });
+  assert.equal(r.status, 201);
+  assert.equal(r.data.user_nom, other.nom);
+  assert.equal(r.data.user_id, null);
+  assert.equal(r.data.created_by_nom, u1.nom, 'on sait qui a saisi');
+  const self = await api('POST', `/vehicules/${v.id}/reservations`, { token: u1.token, body: { debut: day(3), fin: day(4), pour_ref: me.ref } });
+  assert.equal(self.data.user_id, u1.id);
+  assert.equal((await api('POST', `/vehicules/${v.id}/reservations`, { token: u1.token, body: { debut: day(5), fin: day(6), pour_ref: 'qhse:inconnu' } })).status, 400);
+});

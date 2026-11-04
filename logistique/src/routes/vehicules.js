@@ -6,6 +6,7 @@ import express from 'express';
 import ExcelJS from 'exceljs';
 import { pool } from '../db/pool.js';
 import { requireApp } from '../auth.js';
+import { personnel, normNom } from '../services/personnel.js';
 import { HttpError, wrap } from '../utils.js';
 import { logHistory, historyOf, updateRecord } from '../services/modifs.js';
 import { labelsPdf, qrPng, FORMATS, formatKey, perPage } from '../services/labels.js';
@@ -72,6 +73,12 @@ const withEcheances = (rows, role) => rows.map((v) => ({ ...v, echeances: role =
 
 // ── Parc ─────────────────────────────────────────────────
 router.get('/me', user, (req, res) => res.json({ user: req.user }));
+
+// Staff list (QHSE personnel, else Hub accounts) for the "booked for" picker.
+router.get('/personnel', user, wrap(async (req, res) => {
+  const p = await personnel(req);
+  res.json({ personnel: p ? p.rows : [], source: p ? p.source : null });
+}));
 
 router.get('/', user, wrap(async (req, res) => {
   const where = req.query.inactifs === '1' ? '' : 'WHERE v.actif';
@@ -337,7 +344,19 @@ async function assertFree(client, vehiculeId, slot, ignoreId = null) {
 router.post('/:id(\\d+)/reservations', user, wrap(async (req, res) => {
   const b = req.body || {};
   const slot = parseSlot(b);
-  const pour = req.user.role === 'gestionnaire' && clean(b.pour) ? clean(b.pour) : req.user.nom;
+  // Booked for: a person picked from the staff list (anyone may book for a colleague; the booking
+  // keeps who entered it), or a free name (outside staff) for a manager only. Default: yourself.
+  let pour = req.user.nom;
+  let pourId = req.user.id;
+  if (clean(b.pour_ref)) {
+    const p = await personnel(req);
+    const hit = p && p.rows.find((x) => x.ref === clean(b.pour_ref));
+    if (!hit) throw new HttpError(p ? 400 : 503, p ? 'Personne introuvable dans la liste du personnel.' : 'La liste du personnel n’est pas disponible pour le moment. Réessayez.');
+    pour = hit.nom;
+    pourId = hit.ref === `hub:${req.user.id}` || normNom(hit.nom) === normNom(req.user.nom) ? req.user.id : null;
+  } else if (req.user.role === 'gestionnaire' && clean(b.pour)) {
+    pour = clean(b.pour); pourId = null;
+  }
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -348,7 +367,7 @@ router.post('/:id(\\d+)/reservations', user, wrap(async (req, res) => {
     const { rows } = await client.query(
       `INSERT INTO vehicule_reservations (vehicule_id, user_id, user_nom, debut, fin, affaire, motif, created_by_id, created_by_nom)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [v.id, pour === req.user.nom ? req.user.id : null, pour, slot.debut, slot.fin, clean(b.affaire), clean(b.motif), req.user.id, req.user.nom]);
+      [v.id, pourId, pour, slot.debut, slot.fin, clean(b.affaire), clean(b.motif), req.user.id, req.user.nom]);
     await logHistory(client, { entite: 'vehicule', id: v.id, action: 'reservation', changes: { reservation: { de: null, vers: `${pour} · ${fmtDate(slot.debut)} → ${fmtDate(slot.fin)}` } }, user: req.user });
     await client.query('COMMIT');
     res.status(201).json(rows[0]);
