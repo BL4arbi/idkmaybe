@@ -12,6 +12,16 @@ import { labelsPdf, qrPng } from '../services/labels.js';
 const router = Router();
 const uploadDir = () => path.resolve(process.env.UPLOAD_DIR || './uploads');
 const clean = (v) => (v === undefined || v === null ? null : String(v).trim() || null);
+// Supplier link: http(s) only ("exemple.fr" becomes "https://exemple.fr").
+function normLien(v) {
+  const s = clean(v);
+  if (!s) return null;
+  const full = /^[a-z][a-z0-9+.-]*:/i.test(s) ? s : `https://${s}`;
+  let u;
+  try { u = new URL(full); } catch { throw new HttpError(400, 'Lien invalide.'); }
+  if (!['http:', 'https:'].includes(u.protocol)) throw new HttpError(400, 'Le lien doit commencer par http:// ou https://.');
+  return u.toString();
+}
 const user = requireApp('stock', 'user');
 const manager = requireApp('stock', 'gestionnaire');
 const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -222,9 +232,9 @@ router.post('/fournisseurs', manager, wrap(async (req, res) => {
   const nom = clean(b.nom);
   if (!nom) throw new HttpError(400, 'Le nom est obligatoire.');
   const { rows } = await pool.query(
-    `INSERT INTO fournisseurs (nom, contact, email, tel, notes, created_by_id, created_by_nom)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-    [nom, clean(b.contact), clean(b.email), clean(b.tel), clean(b.notes), req.user.id, req.user.nom]
+    `INSERT INTO fournisseurs (nom, contact, email, tel, notes, lien, created_by_id, created_by_nom)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    [nom, clean(b.contact), clean(b.email), clean(b.tel), clean(b.notes), normLien(b.lien), req.user.id, req.user.nom]
   );
   res.status(201).json(rows[0]);
 }));
@@ -232,9 +242,9 @@ router.post('/fournisseurs', manager, wrap(async (req, res) => {
 router.patch('/fournisseurs/:id', manager, wrap(async (req, res) => {
   const sets = [];
   const params = [];
-  for (const f of ['nom', 'contact', 'email', 'tel', 'notes']) {
+  for (const f of ['nom', 'contact', 'email', 'tel', 'notes', 'lien']) {
     if (f in req.body) {
-      const v = clean(req.body[f]);
+      const v = f === 'lien' ? normLien(req.body[f]) : clean(req.body[f]);
       if (f === 'nom' && !v) throw new HttpError(400, 'Le nom est obligatoire.');
       params.push(v); sets.push(`${f} = $${params.length}`);
     }

@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS fournisseurs (
   created_by_nom TEXT
 );
 
+ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS lien TEXT;   -- site / page de commande
+
 CREATE TABLE IF NOT EXISTS articles (
   id                    SERIAL PRIMARY KEY,
   code                  TEXT NOT NULL UNIQUE,

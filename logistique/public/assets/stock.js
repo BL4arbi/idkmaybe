@@ -13,15 +13,85 @@
   const isManager = () => me.role === 'gestionnaire';
 
   const TYPES = { entree: 'Entrée', sortie: 'Sortie', transfert: 'Transfert', inventaire: 'Inventaire', correction: 'Correction' };
-  const empOptions = (selectedId, { blank } = {}) =>
+  const NEW = '__new__';
+  const empOptions = (selectedId, { blank, create } = {}) =>
     (blank ? `<option value="">${esc(blank)}</option>` : '') +
     emplacements.filter((e) => e.actif || e.id === selectedId).map((e) =>
-      `<option value="${e.id}" ${e.id === selectedId ? 'selected' : ''}>${esc(e.chemin)}${e.actif ? '' : ' (désactivé)'}</option>`).join('');
-  const fourOptions = (selectedId) =>
+      `<option value="${e.id}" ${e.id === selectedId ? 'selected' : ''}>${esc(e.chemin)}${e.actif ? '' : ' (désactivé)'}</option>`).join('') +
+    (create && isManager() ? `<option value="${NEW}">＋ Créer un emplacement…</option>` : '');
+  const fourOptions = (selectedId, { create } = {}) =>
     '<option value="">— aucun —</option>' + fournisseurs.filter((f) => f.actif || f.id === selectedId).map((f) =>
-      `<option value="${f.id}" ${f.id === selectedId ? 'selected' : ''}>${esc(f.nom)}</option>`).join('');
+      `<option value="${f.id}" ${f.id === selectedId ? 'selected' : ''}>${esc(f.nom)}</option>`).join('') +
+    (create && isManager() ? `<option value="${NEW}">＋ Créer un fournisseur…</option>` : '');
   const fail = (e) => toast(e.message, 4500);
   const loadRefs = async () => { [emplacements, fournisseurs] = await Promise.all([api('GET', '/emplacements'), api('GET', '/fournisseurs')]); };
+  const safeLink = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+
+  // A small dialog on top of the current one (the form underneath keeps what was typed).
+  function layer(html) {
+    const el = document.createElement('div');
+    el.innerHTML = `<div class="overlay" style="z-index:1000"><div class="modal narrow">${html}</div></div>`;
+    document.body.appendChild(el);
+    const done = () => el.remove();
+    return { box: el.querySelector('.modal'), done };
+  }
+  // Replacement for window.prompt (not available in the Hub window).
+  function askText(title, { value = '', label = '', okLabel = 'Valider' } = {}) {
+    return new Promise((resolve) => {
+      const { box, done } = layer(`<h2>${esc(title)}</h2><label class="f">${esc(label)}<input id="t" value="${esc(value)}"></label>
+        <div class="row"><button class="btn primary" id="ok">${esc(okLabel)}</button><button class="btn" id="no">Annuler</button></div>`);
+      const input = box.querySelector('#t');
+      input.focus();
+      input.select();
+      const end = (v) => { done(); resolve(v); };
+      box.querySelector('#ok').onclick = () => end(input.value);
+      box.querySelector('#no').onclick = () => end(null);
+      input.onkeydown = (e) => { if (e.key === 'Enter') end(input.value); if (e.key === 'Escape') end(null); };
+    });
+  }
+  // Create a place or a supplier without leaving the form. Resolves with the new row, or null.
+  function quickCreate(kind) {
+    return new Promise((resolve) => {
+      const emp = kind === 'emplacement';
+      const { box, done } = layer(emp
+        ? `<h2>Nouvel emplacement</h2>
+           <label class="f">Nom *<input id="n" placeholder="ex. Étagère 2"></label>
+           <label class="f">Placé dans<select id="p">${empOptions(null, { blank: '— tout en haut —' })}</select></label>
+           <p class="err" id="e"></p><div class="row"><button class="btn primary" id="ok">Créer</button><button class="btn" id="no">Annuler</button></div>`
+        : `<h2>Nouveau fournisseur</h2>
+           <label class="f">Nom *<input id="n"></label>
+           <label class="f">Lien (site, page de commande)<input id="l" placeholder="https://…"></label>
+           <label class="f">Contact / téléphone / email (facultatif)<input id="c"></label>
+           <p class="err" id="e"></p><div class="row"><button class="btn primary" id="ok">Créer</button><button class="btn" id="no">Annuler</button></div>`);
+      const q = (s) => box.querySelector(s);
+      q('#n').focus();
+      q('#no').onclick = () => { done(); resolve(null); };
+      q('#ok').onclick = async (ev) => {
+        ev.target.disabled = true;
+        try {
+          const row = emp
+            ? await api('POST', '/emplacements', { nom: q('#n').value, parent_id: q('#p').value || null })
+            : await api('POST', '/fournisseurs', { nom: q('#n').value, lien: q('#l').value, contact: q('#c').value });
+          await loadRefs();
+          done();
+          resolve(row);
+        } catch (e) { q('#e').textContent = e.message; ev.target.disabled = false; }
+      };
+    });
+  }
+  // Makes the "＋ Créer…" entry of a <select> work: create, refresh the list, select the new one.
+  function attachCreate(sel, kind, { blank } = {}) {
+    let last = sel.value;
+    sel.addEventListener('change', async () => {
+      if (sel.value !== NEW) { last = sel.value; return; }
+      sel.value = last;
+      const row = await quickCreate(kind);
+      if (!row) return;
+      sel.innerHTML = kind === 'emplacement' ? empOptions(row.id, { blank, create: true }) : fourOptions(row.id, { create: true });
+      sel.value = String(row.id);
+      last = sel.value;
+    });
+  }
 
   // ── Tabs ───────────────────────────────────────────────
   let toOrderCount = 0;
@@ -39,7 +109,7 @@
     renderTabs();
     view.onclick = null; // each tab sets its own click handling
     try {
-      await ({ articles, commander, mouvements, emplacementsTab, fournisseursTab }[tab])();
+      await ({ articles, commander, mouvements, emplacements: emplacementsTab, fournisseurs: fournisseursTab }[tab])();
     } catch (e) { view.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   }
 
@@ -150,7 +220,7 @@
     m.querySelector('#lab')?.addEventListener('click', () => labelsDialog([a.code]));
     m.querySelector('#photo')?.addEventListener('click', () => photoDialog(a));
     m.querySelectorAll('[data-fix]').forEach((b) => b.addEventListener('click', async () => {
-      const why = prompt('Pourquoi corriger ce mouvement ? (facultatif)');
+      const why = await askText('Corriger ce mouvement', { label: 'Pourquoi ? (facultatif)', okLabel: 'Corriger' });
       if (why === null) return;
       try { await api('POST', '/mouvements', { type: 'correction', corrige_id: Number(b.dataset.fix), commentaire: why, source: 'hub' }); toast('Correction enregistrée'); fiche(code); show(); } catch (e) { fail(e); }
     }));
@@ -179,15 +249,16 @@
     box.innerHTML = `<div class="panel" style="padding:12px;margin-top:10px"><h3 style="margin-bottom:8px">${esc(TYPES[type])}</h3>
       <div class="cols">
         <label class="f">${type === 'inventaire' ? 'Quantité comptée' : 'Quantité'} (${esc(a.unite)})<input id="mq" type="text" inputmode="decimal" autofocus></label>
-        ${type === 'entree' ? `<label class="f">Dans l’emplacement<select id="mdest">${empOptions(dflt)}</select></label>` : ''}
+        ${type === 'entree' ? `<label class="f">Dans l’emplacement<select id="mdest">${empOptions(dflt, { create: true })}</select></label>` : ''}
         ${type === 'sortie' ? `<label class="f">Prélevé dans<select id="morig">${withStock || '<option value="">Aucun stock</option>'}</select></label>` : ''}
-        ${type === 'transfert' ? `<label class="f">De<select id="morig">${withStock || '<option value="">Aucun stock</option>'}</select></label><label class="f">Vers<select id="mdest">${empOptions(null)}</select></label>` : ''}
-        ${type === 'inventaire' ? `<label class="f">Emplacement compté<select id="mdest">${empOptions(d.par_emplacement[0]?.emplacement_id || dflt)}</select></label>` : ''}
+        ${type === 'transfert' ? `<label class="f">De<select id="morig">${withStock || '<option value="">Aucun stock</option>'}</select></label><label class="f">Vers<select id="mdest">${empOptions(null, { create: true })}</select></label>` : ''}
+        ${type === 'inventaire' ? `<label class="f">Emplacement compté<select id="mdest">${empOptions(d.par_emplacement[0]?.emplacement_id || dflt, { create: true })}</select></label>` : ''}
       </div>
       <label class="f">Commentaire<input id="mc" type="text" placeholder="${type === 'entree' ? 'n° de bon de livraison, commande…' : 'chantier 24-05-0339…'}"></label>
       <p class="err" id="merr"></p>
       <div class="row"><button class="btn primary" id="mok">Valider</button><button class="btn" id="mno">Annuler</button></div></div>`;
     const dest = box.querySelector('#mdest');
+    if (dest) attachCreate(dest, 'emplacement');
     const q = box.querySelector('#mq');
     if (type === 'inventaire' && dest) {
       const fill = () => { q.value = String(here(Number(dest.value)) ?? 0).replace('.', ','); };
@@ -220,10 +291,10 @@
         <label class="f">Nom *<input id="nom" value="${esc(a?.nom || '')}"></label>
         <label class="f">Unité<input id="unite" value="${esc(a?.unite || 'pièce')}" list="unites"><datalist id="unites"><option>pièce</option><option>L</option><option>boîte</option><option>m</option><option>kg</option><option>paire</option></datalist></label>
         <label class="f">Référence fournisseur<input id="ref" value="${esc(a?.ref_fournisseur || '')}"></label>
-        <label class="f">Fournisseur<select id="four">${fourOptions(a?.fournisseur_id)}</select></label>
+        <label class="f">Fournisseur<select id="four">${fourOptions(a?.fournisseur_id, { create: true })}</select></label>
         <label class="f">Seuil d’alerte (vide = pas d’alerte)<input id="seuil" type="text" inputmode="decimal" value="${a?.seuil_alerte ?? ''}"></label>
         <label class="f">Quantité habituelle à commander<input id="qcmd" type="text" inputmode="decimal" value="${a?.quantite_commande ?? ''}"></label>
-        <label class="f">Emplacement habituel<select id="empd">${empOptions(a?.emplacement_defaut_id, { blank: '— choisir —' })}</select></label>
+        <label class="f">Emplacement habituel<select id="empd">${empOptions(a?.emplacement_defaut_id, { blank: '— choisir —', create: true })}</select></label>
         ${a ? '' : '<label class="f">Quantité en stock au départ<input id="init" type="text" inputmode="decimal" placeholder="0"></label>'}
       </div>
       <label class="f">Description<textarea id="desc" rows="2">${esc(a?.description || '')}</textarea></label>
@@ -231,6 +302,8 @@
       <p class="err" id="err"></p>
       <div class="row"><button class="btn primary" id="ok">Enregistrer</button><button class="btn" id="no">Annuler</button></div>`);
     const v = (id) => m.querySelector(id).value;
+    attachCreate(m.querySelector('#four'), 'fournisseur');
+    attachCreate(m.querySelector('#empd'), 'emplacement', { blank: '— choisir —' });
     m.querySelector('#no').onclick = () => (a ? fiche(a.code) : closeModal());
     m.querySelector('#ok').onclick = async (ev) => {
       const body = {
@@ -367,7 +440,7 @@
       if (!b) return;
       try {
         if (b.dataset.lab) labelsDialog([b.dataset.lab]);
-        if (b.dataset.ren) { const cur = emplacements.find((x) => x.id === Number(b.dataset.ren)); const nom = prompt('Nouveau nom', cur.nom); if (nom) { await api('PATCH', '/emplacements/' + cur.id, { nom }); emplacementsTab(); } }
+        if (b.dataset.ren) { const cur = emplacements.find((x) => x.id === Number(b.dataset.ren)); const nom = await askText('Renommer l’emplacement', { label: 'Nouveau nom', value: cur.nom, okLabel: 'Renommer' }); if (nom) { await api('PATCH', '/emplacements/' + cur.id, { nom }); emplacementsTab(); } }
         if (b.dataset.tog) { const cur = emplacements.find((x) => x.id === Number(b.dataset.tog)); await api('PATCH', '/emplacements/' + cur.id, { actif: !cur.actif }); emplacementsTab(); }
       } catch (ex) { fail(ex); }
     };
@@ -377,12 +450,13 @@
   async function fournisseursTab() {
     await loadRefs();
     view.innerHTML = `${isManager() ? '<div class="toolbar"><button class="btn primary" id="add">Nouveau fournisseur</button></div>' : ''}
-      <div class="panel">${fournisseurs.length ? `<table><thead><tr><th>Nom</th><th>Contact</th><th>Email</th><th>Téléphone</th><th></th></tr></thead><tbody>
-      ${fournisseurs.map((f) => `<tr><td><b>${esc(f.nom)}</b>${f.actif ? '' : ' <span class="badge off">désactivé</span>'}</td><td>${esc(f.contact || '')}</td><td>${esc(f.email || '')}</td><td>${esc(f.tel || '')}</td>
+      <div class="panel">${fournisseurs.length ? `<table><thead><tr><th>Nom</th><th>Lien</th><th>Contact</th><th>Email</th><th>Téléphone</th><th></th></tr></thead><tbody>
+      ${fournisseurs.map((f) => `<tr><td><b>${esc(f.nom)}</b>${f.actif ? '' : ' <span class="badge off">désactivé</span>'}</td><td>${safeLink(f.lien) ? `<a href="${esc(f.lien)}" target="_blank" rel="noopener">${esc(f.lien.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</td><td>${esc(f.contact || '')}</td><td>${esc(f.email || '')}</td><td>${esc(f.tel || '')}</td>
         <td>${isManager() ? `<button class="btn small" data-f="${f.id}">Modifier</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun fournisseur.</div>'}</div>`;
     const form = (f) => {
       const m = openModal(`<h2>${f ? 'Modifier' : 'Nouveau'} fournisseur</h2>
         <label class="f">Nom *<input id="nom" value="${esc(f?.nom || '')}"></label><label class="f">Contact<input id="contact" value="${esc(f?.contact || '')}"></label>
+        <label class="f">Lien (site, page de commande)<input id="lien" value="${esc(f?.lien || '')}" placeholder="https://…"></label>
         <label class="f">Email<input id="email" value="${esc(f?.email || '')}"></label><label class="f">Téléphone<input id="tel" value="${esc(f?.tel || '')}"></label>
         <label class="f">Notes<textarea id="notes" rows="2">${esc(f?.notes || '')}</textarea></label>
         ${f ? `<label class="row small"><input type="checkbox" id="actif" ${f.actif ? 'checked' : ''}> Actif</label>` : ''}
@@ -390,7 +464,7 @@
       m.querySelector('#no').onclick = closeModal;
       m.querySelector('#ok').onclick = async () => {
         const v = (id) => m.querySelector('#' + id).value;
-        const body = { nom: v('nom'), contact: v('contact'), email: v('email'), tel: v('tel'), notes: v('notes') };
+        const body = { nom: v('nom'), contact: v('contact'), email: v('email'), tel: v('tel'), lien: v('lien'), notes: v('notes') };
         if (f) body.actif = m.querySelector('#actif').checked;
         try { f ? await api('PATCH', '/fournisseurs/' + f.id, body) : await api('POST', '/fournisseurs', body); closeModal(); fournisseursTab(); } catch (e) { m.querySelector('#err').textContent = e.message; }
       };
