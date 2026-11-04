@@ -1,4 +1,5 @@
 import app from './app.js';
+import { seedVehicules } from './services/seed.js';
 
 if (!process.env.DATABASE_URL) {
   console.error('DATABASE_URL is not set (see .env.example).');
@@ -6,4 +7,6 @@ if (!process.env.DATABASE_URL) {
 }
 
 const port = process.env.PORT || 4200;
+// A failed initial load must never stop the server: it only logs.
+await seedVehicules().catch((err) => console.error('Chargement initial des véhicules impossible :', err.message));
 app.listen(port, () => console.log(`Tacquet Logistique listening on http://localhost:${port}`));

@@ -480,7 +480,7 @@
         <select id="cs">${[['ouvertes', 'Commandes en cours'], ['', 'Toutes'], ['brouillon', 'Brouillons'], ['envoyee', 'Envoyées'], ['partielle', 'Reçues en partie'], ['recue', 'Reçues'], ['annulee', 'Annulées']]
           .map(([v, n]) => `<option value="${v}" ${v === cmdFilter ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <span class="grow"></span>
-        ${isManager() ? '<button class="btn" id="gen">Créer les bons depuis « À commander »</button><button class="btn primary" id="new">Nouvelle commande</button>' : ''}
+        ${isManager() ? '<button class="btn" id="cexp">Export Excel</button><button class="btn" id="gen">Créer les bons depuis « À commander »</button><button class="btn primary" id="new">Nouvelle commande</button>' : ''}
       </div><div class="panel" id="clist"></div>`;
     const load = async () => {
       const rows = await api('GET', '/commandes?statut=' + encodeURIComponent(cmdFilter));
@@ -492,6 +492,7 @@
     view.querySelector('#cs').onchange = (e) => { cmdFilter = e.target.value; load(); };
     view.onclick = (e) => { const tr = e.target.closest('tr[data-cmd]'); if (tr) commandeModal(tr.dataset.cmd); };
     view.querySelector('#gen')?.addEventListener('click', generateOrders);
+    view.querySelector('#cexp')?.addEventListener('click', () => download('/commandes/export.xlsx', 'commandes.xlsx').catch(fail));
     view.querySelector('#new')?.addEventListener('click', newOrderDialog);
     await load();
   }

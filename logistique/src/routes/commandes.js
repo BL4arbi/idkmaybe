@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import PDFDocument from 'pdfkit';
+import ExcelJS from 'exceljs';
 import { pool } from '../db/pool.js';
 import { requireApp } from '../auth.js';
 import { HttpError, wrap, toQuantity } from '../utils.js';
@@ -85,6 +86,50 @@ async function newCommande(client, { fournisseurId, commentaire, dateAttendue },
 }
 
 const qty = (v) => toQuantity(v);
+
+// ── Export Excel : les commandes et leurs lignes (qui a commandé, quand, ce qui est reçu) ──
+router.get('/export.xlsx', manager, wrap(async (_req, res) => {
+  const wb = new ExcelJS.Workbook();
+  const SL = { brouillon: 'Brouillon', envoyee: 'Envoyée', partielle: 'Reçue en partie', recue: 'Reçue', annulee: 'Annulée' };
+  const { rows } = await pool.query(`${LIST_SQL} ORDER BY c.created_at DESC, c.id DESC LIMIT 20000`);
+  const s1 = wb.addWorksheet('Commandes');
+  s1.columns = [
+    { header: 'Commande', key: 'code', width: 11 }, { header: 'Fournisseur', key: 'f', width: 26 }, { header: 'État', key: 'st', width: 16 },
+    { header: 'Réf. fournisseur', key: 'ref', width: 18 }, { header: 'Créée le', key: 'cr', width: 17 }, { header: 'Créée par', key: 'crp', width: 24 },
+    { header: 'Envoyée le', key: 'en', width: 17 }, { header: 'Envoyée par', key: 'enp', width: 24 }, { header: 'Livraison attendue', key: 'att', width: 17 },
+    { header: 'Articles', key: 'n', width: 9 }, { header: 'Qté commandée', key: 'qc', width: 14 }, { header: 'Qté reçue', key: 'qr', width: 11 },
+    { header: 'Clôturée le', key: 'cl', width: 17 }, { header: 'Remarque', key: 'com', width: 30 },
+  ];
+  for (const c of rows) {
+    s1.addRow({ code: c.code, f: c.fournisseur_nom, st: SL[c.statut], ref: c.reference, cr: new Date(c.created_at), crp: c.created_by_nom,
+      en: c.date_envoi ? new Date(c.date_envoi) : null, enp: c.envoyee_par_nom, att: c.date_attendue ? new Date(`${c.date_attendue}T12:00:00`) : null,
+      n: c.nb_lignes, qc: c.total_commande, qr: c.total_recu, cl: c.date_cloture ? new Date(c.date_cloture) : null, com: c.commentaire });
+  }
+  for (const k of ['cr', 'en', 'cl']) s1.getColumn(k).numFmt = 'dd/mm/yyyy hh:mm';
+  s1.getColumn('att').numFmt = 'dd/mm/yyyy';
+  s1.getRow(1).font = { bold: true };
+  s1.views = [{ state: 'frozen', ySplit: 1 }];
+  const s2 = wb.addWorksheet('Lignes');
+  s2.columns = [
+    { header: 'Commande', key: 'code', width: 11 }, { header: 'Fournisseur', key: 'f', width: 26 }, { header: 'État', key: 'st', width: 16 },
+    { header: 'Code article', key: 'a', width: 11 }, { header: 'Article', key: 'nom', width: 36 }, { header: 'Réf. fournisseur', key: 'ref', width: 18 },
+    { header: 'Commandé', key: 'qc', width: 11 }, { header: 'Reçu', key: 'qr', width: 9 }, { header: 'Reste', key: 'reste', width: 9 }, { header: 'Unité', key: 'u', width: 9 },
+  ];
+  const ls = await pool.query(
+    `SELECT c.code, c.statut, f.nom AS fournisseur, a.code AS acode, a.nom, a.ref_fournisseur, a.unite, l.quantite_commandee, l.quantite_recue
+       FROM commande_lignes l JOIN commandes c ON c.id = l.commande_id JOIN fournisseurs f ON f.id = c.fournisseur_id JOIN articles a ON a.id = l.article_id
+      ORDER BY c.created_at DESC, c.id DESC, lower(a.nom) LIMIT 100000`);
+  for (const l of ls.rows) {
+    s2.addRow({ code: l.code, f: l.fournisseur, st: SL[l.statut], a: l.acode, nom: l.nom, ref: l.ref_fournisseur, qc: l.quantite_commandee, qr: l.quantite_recue,
+      reste: ['envoyee', 'partielle'].includes(l.statut) ? Math.max(0, l.quantite_commandee - l.quantite_recue) : 0, u: l.unite });
+  }
+  s2.getRow(1).font = { bold: true };
+  s2.views = [{ state: 'frozen', ySplit: 1 }];
+  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    .set('Content-Disposition', 'attachment; filename="commandes.xlsx"');
+  await wb.xlsx.write(res);
+  res.end();
+}));
 
 // ── Lecture ──────────────────────────────────────────────
 router.get('/', user, wrap(async (req, res) => {

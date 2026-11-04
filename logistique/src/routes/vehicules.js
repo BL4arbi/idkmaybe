@@ -228,6 +228,70 @@ router.post('/import', manager, express.raw({ type: '*/*', limit: '8mb' }), wrap
   res.json(await importVehicules(req.body, req.user, { maj: req.query.maj === '1' }));
 }));
 
+// ── Export Excel : le parc (avec échéances) et l'historique des utilisations ──
+router.get('/export.xlsx', manager, wrap(async (_req, res) => {
+  const wb = new ExcelJS.Workbook();
+  const { rows } = await pool.query(`${LIST_SQL} ORDER BY lower(v.modele), v.plaque`);
+  const NIV = { retard: 'EN RETARD', urgent: 'Sous 7 jours', bientot: 'Sous 30 jours', ok: '', inconnue: 'À renseigner' };
+  const s1 = wb.addWorksheet('Parc');
+  s1.columns = [
+    { header: 'Code', key: 'code', width: 10 }, { header: 'Plaque', key: 'plaque', width: 14 }, { header: 'Modèle', key: 'modele', width: 24 },
+    { header: 'Attribué à', key: 'attribution', width: 22 }, { header: 'État', key: 'etat', width: 16 }, { header: 'Dans le parc', key: 'actif', width: 12 },
+    { header: 'Kilométrage', key: 'km', width: 12 }, { header: 'En ce moment', key: 'encours', width: 24 }, { header: 'Dernier utilisateur', key: 'dernier', width: 24 },
+    { header: 'Dernière utilisation', key: 'dernierdate', width: 18 },
+    { header: 'Contrôle technique', key: 'ct', width: 16 }, { header: 'Alerte CT', key: 'ctn', width: 14 },
+    { header: 'Contrôle pollution', key: 'po', width: 16 }, { header: 'Alerte pollution', key: 'pon', width: 14 },
+    { header: 'Assurance', key: 'as', width: 14 }, { header: 'Entretien', key: 'en', width: 14 },
+  ];
+  for (const v of rows) {
+    const e = Object.fromEntries(echeancesOf(v).map((x) => [x.type, x]));
+    s1.addRow({
+      code: v.code, plaque: v.plaque, modele: v.modele, attribution: v.attribution, etat: v.etat.replace('_', ' '), actif: v.actif ? 'oui' : 'non',
+      km: v.kilometrage, encours: v.en_cours ? v.en_cours.user_nom : '', dernier: v.dernier_usage?.user_nom || '',
+      dernierdate: v.dernier_usage ? new Date(v.dernier_usage.debut) : null,
+      ct: v.date_controle_technique ? new Date(`${v.date_controle_technique}T12:00:00`) : null, ctn: NIV[e.controle_technique.niveau],
+      po: v.date_controle_pollution ? new Date(`${v.date_controle_pollution}T12:00:00`) : null, pon: NIV[e.pollution.niveau],
+      as: v.date_assurance ? new Date(`${v.date_assurance}T12:00:00`) : null, en: v.date_entretien ? new Date(`${v.date_entretien}T12:00:00`) : null,
+    });
+  }
+  for (const c of ['dernierdate']) s1.getColumn(c).numFmt = 'dd/mm/yyyy hh:mm';
+  for (const c of ['ct', 'po', 'as', 'en']) s1.getColumn(c).numFmt = 'dd/mm/yyyy';
+  s1.getRow(1).font = { bold: true };
+  s1.views = [{ state: 'frozen', ySplit: 1 }];
+  const s2 = wb.addWorksheet('Utilisations');
+  s2.columns = [
+    { header: 'Plaque', key: 'plaque', width: 14 }, { header: 'Qui', key: 'qui', width: 24 }, { header: 'Début', key: 'debut', width: 18 }, { header: 'Fin', key: 'fin', width: 18 },
+    { header: 'Km départ', key: 'kd', width: 11 }, { header: 'Km retour', key: 'kf', width: 11 }, { header: 'Km parcourus', key: 'kp', width: 13 },
+    { header: 'Affaire', key: 'aff', width: 16 }, { header: 'Commentaire', key: 'com', width: 30 }, { header: 'Clôturé par', key: 'clo', width: 22 },
+  ];
+  const us = await pool.query(
+    `SELECT u.*, v.plaque FROM vehicule_usages u JOIN vehicules v ON v.id = u.vehicule_id ORDER BY u.debut DESC LIMIT 20000`);
+  for (const u of us.rows) {
+    s2.addRow({ plaque: u.plaque, qui: u.user_nom, debut: new Date(u.debut), fin: u.fin ? new Date(u.fin) : null, kd: u.km_debut, kf: u.km_fin,
+      kp: u.km_fin !== null && u.km_debut !== null ? u.km_fin - u.km_debut : null, aff: u.affaire, com: u.commentaire, clo: u.cloture_par_nom });
+  }
+  s2.getColumn('debut').numFmt = 'dd/mm/yyyy hh:mm';
+  s2.getColumn('fin').numFmt = 'dd/mm/yyyy hh:mm';
+  s2.getRow(1).font = { bold: true };
+  s2.views = [{ state: 'frozen', ySplit: 1 }];
+  const s3 = wb.addWorksheet('Réservations');
+  s3.columns = [
+    { header: 'Plaque', key: 'plaque', width: 14 }, { header: 'Pour', key: 'pour', width: 24 }, { header: 'Du', key: 'du', width: 18 }, { header: 'Au', key: 'au', width: 18 },
+    { header: 'Affaire', key: 'aff', width: 16 }, { header: 'Motif', key: 'motif', width: 30 }, { header: 'Statut', key: 'statut', width: 10 }, { header: 'Réservé par', key: 'par', width: 24 },
+  ];
+  const rs = await pool.query(`SELECT r.*, v.plaque FROM vehicule_reservations r JOIN vehicules v ON v.id = r.vehicule_id ORDER BY r.debut DESC LIMIT 20000`);
+  for (const r of rs.rows) {
+    s3.addRow({ plaque: r.plaque, pour: r.user_nom, du: new Date(r.debut), au: new Date(r.fin), aff: r.affaire, motif: r.motif, statut: r.statut === 'active' ? 'active' : 'annulée', par: r.created_by_nom });
+  }
+  s3.getColumn('du').numFmt = 'dd/mm/yyyy hh:mm';
+  s3.getColumn('au').numFmt = 'dd/mm/yyyy hh:mm';
+  s3.getRow(1).font = { bold: true };
+  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    .set('Content-Disposition', 'attachment; filename="vehicules.xlsx"');
+  await wb.xlsx.write(res);
+  res.end();
+}));
+
 // ── Planning (réservations) ──────────────────────────────
 const RESA_SQL = `
   SELECT r.*, v.code AS vehicule_code, v.plaque, v.modele

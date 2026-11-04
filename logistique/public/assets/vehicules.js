@@ -181,7 +181,7 @@
     view.innerHTML = `<div class="toolbar">
         <input type="search" id="q" placeholder="Rechercher (plaque, modèle, personne)…">
         <span class="grow"></span>
-        ${mgr ? '<button class="btn" id="lab" disabled>Étiquettes QR</button><button class="btn" id="imp">Importer un Excel</button><button class="btn primary" id="new">Nouveau véhicule</button>' : ''}
+        ${mgr ? '<button class="btn" id="lab" disabled>Étiquettes QR</button><button class="btn" id="exp">Export Excel</button><button class="btn" id="imp">Importer un Excel</button><button class="btn primary" id="new">Nouveau véhicule</button>' : ''}
       </div><div class="panel" id="vlist"></div>`;
     const draw = () => {
       const q = view.querySelector('#q').value.toLowerCase();
@@ -211,6 +211,7 @@
     };
     view.querySelector('#new')?.addEventListener('click', () => vehiculeForm());
     view.querySelector('#imp')?.addEventListener('click', importDialog);
+    view.querySelector('#exp')?.addEventListener('click', () => download('/vehicules/export.xlsx', 'vehicules.xlsx').catch(fail));
     view.querySelector('#lab')?.addEventListener('click', () => labelsDialog([...selected]));
     refreshLab();
   }

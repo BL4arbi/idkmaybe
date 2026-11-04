@@ -25,3 +25,4 @@ logistique/e2e-shots/
 Listing v*.xlsx
 *.xlsx
 !logistique/tests/**/*.xlsx
+logistique/seed/

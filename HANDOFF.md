@@ -416,7 +416,11 @@ service sur 134, release du Hub (la tuile « Stock » n'apparaît qu'après).
   **gestionnaire seulement** (403 sinon, et les rappels sont absents de la liste pour un utilisateur simple). Côté Hub :
   `frontend/renderer/js/parc-alertes.js` (bannière sur l'accueil + pastille sur le menu « Véhicules », toutes les 30 min, via
   l'IPC `logistique:alertes` du processus principal) : seulement si le compte est gestionnaire de l'app `vehicules`.
-- Import du listing Excel (`POST /api/vehicules/import`, bouton « Importer un Excel » du Parc) : colonnes N° d'immatriculation,
+- **Chargement initial automatique** : si `logistique/seed/vehicules.xlsx` existe (placé dans `dist/tacquet-134`, gitignoré) et que la
+  table `vehicules` est vide, le serveur le charge à son premier démarrage (`src/services/seed.js`) ; jamais rechargé ensuite.
+- Exports Excel : `GET /api/vehicules/export.xlsx` (Parc avec alertes, Utilisations, Réservations) et `GET /api/commandes/export.xlsx`
+  (Commandes, Lignes), gestionnaire seulement ; le stock a déjà `GET /api/export.xlsx`.
+- Import manuel du listing (`POST /api/vehicules/import`, bouton « Importer un Excel » du Parc), pour un futur listing : colonnes N° d'immatriculation,
   Modèle, Attribution, contrôle pollution / technique (assurance, entretien, km si présents) ; titre répété ignoré ; plaques déjà
   connues ignorées (ou dates mises à jour avec « maj »). **Le fichier réel contient des noms de personnes : il est dans
   `.gitignore` (`*.xlsx`), jamais dans le dépôt public.**
