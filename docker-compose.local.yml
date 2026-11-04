@@ -41,6 +41,7 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:localtest@db:5432/tacquet_logistique
       HUB_API_URL: http://api:4100
+      PERSONNEL_CACHE_MS: "0"
       PUBLIC_URL: http://localhost:4200
     ports:
       - "4200:4200"

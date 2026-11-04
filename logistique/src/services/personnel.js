@@ -5,7 +5,7 @@
 import mysql from 'mysql2/promise';
 import { hubUrl, tokenFrom } from '../auth.js';
 
-const TTL = 5 * 60_000;
+const TTL = process.env.PERSONNEL_CACHE_MS !== undefined ? Number(process.env.PERSONNEL_CACHE_MS) : 5 * 60_000;
 let cache = { until: 0, rows: null, source: null };
 let qhsePool = null;
 

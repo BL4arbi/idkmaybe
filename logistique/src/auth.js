@@ -14,6 +14,7 @@ export const ROLES = {
   stock: ['user', 'gestionnaire'],
   machines: ['user', 'gestionnaire'],
   vehicules: ['user', 'gestionnaire'],
+  matiere: ['user', 'gestionnaire'],
 };
 
 export function hubUrl() {
@@ -65,8 +66,9 @@ export function clearCache() {
 
 // Express middleware. `appKey` = Hub app (e.g. 'stock'), `min` = weakest role allowed.
 // html: true -> redirect to the phone login instead of answering 401 JSON.
+// appKey may be a list (several apps share the same data, e.g. suppliers): the best access wins.
 export function requireApp(appKey, min = 'user', { html = false } = {}) {
-  const order = ROLES[appKey];
+  const keys = [].concat(appKey);
   return async (req, res, next) => {
     try {
       const identity = await identify(tokenFrom(req));
@@ -74,12 +76,13 @@ export function requireApp(appKey, min = 'user', { html = false } = {}) {
         if (html) return res.redirect(`/m/login?next=${encodeURIComponent(req.originalUrl)}`);
         throw new HttpError(401, 'Connexion requise');
       }
-      const role = identity.roles[appKey];
-      if (!role) throw new HttpError(403, `Vous n’avez pas accès à l’application ${appKey} dans le Hub.`);
+      const have = keys.filter((k) => identity.roles[k]);
+      if (!have.length) throw new HttpError(403, `Vous n’avez pas accès à l’application ${keys.join(' / ')} dans le Hub.`);
       if (identity.mustChangePassword) {
         throw new HttpError(403, 'Changez d’abord votre mot de passe temporaire dans le Hub.');
       }
-      if (order.indexOf(role) < order.indexOf(min)) throw new HttpError(403, 'Droits insuffisants pour cette action.');
+      const role = have.map((k) => identity.roles[k]).find((r, i) => ROLES[have[i]].indexOf(r) >= ROLES[have[i]].indexOf(min));
+      if (!role) throw new HttpError(403, 'Droits insuffisants pour cette action.');
       req.user = { id: identity.id, nom: identity.nom, role, isAdmin: identity.isAdmin, apps: Object.keys(identity.roles) };
       next();
     } catch (err) {

@@ -429,3 +429,18 @@ service sur 134, release du Hub (la tuile « Stock » n'apparaît qu'après).
   (importe aussi le vrai listing s'il est présent), `e2e-hub-parc.mjs` (vrai Hub). Tous contre la pile **locale** seulement.
 - Mise en service : app `vehicules` ajoutée à `backend/src/db/schema.sql` (copie dans `dist/tacquet-134/hub-server`) → INSTALLER.bat
   puis donner l'accès « Véhicules » dans Administration ; release du Hub pour la tuile, la bannière et la pastille.
+
+## 16. Stock matière (app Hub `matiere`, même serveur `logistique/`)
+- Suivi **par morceau** (barre, tôle…) : `matieres` (catalogue qui grandit), `matiere_pieces` (code `B00001`, reste, chute / épuisé,
+  emplacement, n° de coulée, certificat), `matiere_mouvements` (journal : entrée, retrait avec affaire, correction, rebut),
+  `matiere_demandes` (demandée → validée → commandée → reçue, ou refusée / annulée), `matiere_fournisseurs` (qui fournit quelle matière).
+- Droits : tous consultent, retirent et font des demandes ; le gestionnaire crée les matières, réceptionne, corrige, traite les demandes.
+  Un utilisateur ne voit que ses demandes. Prix des fournisseurs visibles du gestionnaire seulement.
+- Fournisseurs, emplacements, unités, étiquettes : **tables et routes partagées avec le Stock** (`requireApp(['stock','matiere'])`).
+- Retrait : verrou sur le morceau, jamais plus que le reste, `client_id` contre le double envoi, statut recalculé (chute sous `longueur_mini`).
+- Pages : `/matiere` (bureau), `/m/matiere` et QR `/q/B…` → `/m/piece/B…` (téléphone). Export Excel (gestionnaire).
+- Réservation de véhicule : « Réservé pour » = liste du personnel QHSE (MariaDB, lecture seule, `QHSE_DB_*` dans `.env`, fichier
+  `qhse-lecture.env` à côté de INSTALLER.bat), sinon comptes du Hub (`GET /api/auth/annuaire`).
+- Tests : `npm test` (41) ; navigateur : `e2e-matiere.mjs` (pile locale seulement).
+- Mise en service : app `matiere` dans `schema.sql` du Hub → INSTALLER.bat, puis donner l'accès « Stock matière » ; nouvelle release du Hub
+  (tuile + `main.js` / `apps/index.js` + icône `asset/apps/matiere.png`, copie provisoire de l'icône Stock).

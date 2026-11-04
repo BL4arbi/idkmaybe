@@ -38,6 +38,7 @@ const remoteUrls = {
   stock: `${logistiqueUrl}/stock`,
   machines: `${logistiqueUrl}/machines`,
   vehicules: `${logistiqueUrl}/vehicules`,
+  matiere: `${logistiqueUrl}/matiere`,
 };
 
 let mainWindow = null;

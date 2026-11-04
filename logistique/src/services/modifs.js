@@ -5,7 +5,7 @@
 import { pool } from '../db/pool.js';
 import { HttpError } from '../utils.js';
 
-const TABLES = { article: 'articles', fournisseur: 'fournisseurs', emplacement: 'emplacements', commande: 'commandes', vehicule: 'vehicules' };
+const TABLES = { article: 'articles', fournisseur: 'fournisseurs', emplacement: 'emplacements', commande: 'commandes', vehicule: 'vehicules', matiere: 'matieres', piece: 'matiere_pieces', demande: 'matiere_demandes' };
 const norm = (v) => (v === undefined || v === null || v === '' ? null : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 // Readable value for the history (ids become names).
@@ -15,7 +15,7 @@ async function shown(client, field, value) {
     const { rows } = await client.query('SELECT nom FROM fournisseurs WHERE id = $1', [value]);
     return rows[0]?.nom ?? `#${value}`;
   }
-  if (field === 'emplacement_defaut_id' || field === 'parent_id') {
+  if (field === 'emplacement_defaut_id' || field === 'parent_id' || field === 'emplacement_id') {
     const { rows } = await client.query('SELECT chemin FROM emplacements_chemin WHERE id = $1', [value]);
     return rows[0]?.chemin ?? `#${value}`;
   }

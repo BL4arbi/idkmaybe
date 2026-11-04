@@ -33,7 +33,8 @@ INSERT INTO apps (key, name, description, roles, sort_order) VALUES
   ('tracker', 'SolidWorks Team Tracker', 'Suivi des chantiers et des pièces',     ARRAY['engineer', 'manager'], 3),
   ('assistant', 'Assistant Tacquet',     'Consultations clients, archive des affaires', ARRAY['user', 'admin'], 4),
   ('stock',   'Stock',                   'Consommables, QR codes, alertes',       ARRAY['user', 'gestionnaire'], 5),
-  ('vehicules', 'Véhicules',             'Parc, réservations, contrôles techniques', ARRAY['user', 'gestionnaire'], 6)
+  ('vehicules', 'Véhicules',             'Parc, réservations, contrôles techniques', ARRAY['user', 'gestionnaire'], 6),
+  ('matiere', 'Stock matière',           'Matière brute, demandes, retraits',      ARRAY['user', 'gestionnaire'], 7)
 ON CONFLICT (key) DO UPDATE SET
   name = EXCLUDED.name,
   description = EXCLUDED.description,

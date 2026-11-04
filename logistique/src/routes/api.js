@@ -25,6 +25,9 @@ function normLien(v) {
 }
 const user = requireApp('stock', 'user');
 const manager = requireApp('stock', 'gestionnaire');
+// Shared with the raw-material app: places, suppliers, units, labels.
+const userAny = requireApp(['stock', 'matiere'], 'user');
+const managerAny = requireApp(['stock', 'matiere'], 'gestionnaire');
 const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 router.get('/me', user, (req, res) => res.json({ user: req.user }));
@@ -155,7 +158,7 @@ router.get('/articles/:code/photo', user, wrap(async (req, res) => {
 }));
 
 // ── Emplacements, fournisseurs ───────────────────────────
-router.get('/emplacements', user, wrap(async (_req, res) => {
+router.get('/emplacements', userAny, wrap(async (_req, res) => {
   const { rows } = await pool.query(
     `SELECT e.id, e.code, e.nom, e.parent_id, e.actif, ec.chemin
        FROM emplacements e JOIN emplacements_chemin ec ON ec.id = e.id ORDER BY ec.chemin`);
@@ -174,7 +177,7 @@ router.get('/emplacements/:code', user, wrap(async (req, res) => {
   res.json({ emplacement: rows[0], contenu: contenu.rows });
 }));
 
-router.post('/emplacements', manager, wrap(async (req, res) => {
+router.post('/emplacements', managerAny, wrap(async (req, res) => {
   const nom = clean(req.body?.nom);
   if (!nom) throw new HttpError(400, 'Le nom est obligatoire.');
   const { rows } = await pool.query(
@@ -189,7 +192,7 @@ router.post('/emplacements', manager, wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 
-router.patch('/emplacements/:id', manager, wrap(async (req, res) => {
+router.patch('/emplacements/:id', managerAny, wrap(async (req, res) => {
   const id = Number(req.params.id);
   const changes = {};
   if ('nom' in req.body) {
@@ -216,12 +219,12 @@ router.patch('/emplacements/:id', manager, wrap(async (req, res) => {
   res.json(row);
 }));
 
-router.get('/unites', user, wrap(async (_req, res) => {
+router.get('/unites', userAny, wrap(async (_req, res) => {
   const { rows } = await pool.query('SELECT id, nom FROM unites ORDER BY lower(nom)');
   res.json(rows);
 }));
 
-router.post('/unites', manager, wrap(async (req, res) => {
+router.post('/unites', managerAny, wrap(async (req, res) => {
   const nom = clean(req.body?.nom);
   if (!nom) throw new HttpError(400, 'Le nom de l’unité est obligatoire.');
   const stored = await ensureUnite(nom, req.user);
@@ -229,12 +232,12 @@ router.post('/unites', manager, wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 
-router.get('/fournisseurs', user, wrap(async (_req, res) => {
+router.get('/fournisseurs', userAny, wrap(async (_req, res) => {
   const { rows } = await pool.query('SELECT * FROM fournisseurs ORDER BY lower(nom)');
   res.json(rows);
 }));
 
-router.post('/fournisseurs', manager, wrap(async (req, res) => {
+router.post('/fournisseurs', managerAny, wrap(async (req, res) => {
   const b = req.body || {};
   const nom = clean(b.nom);
   if (!nom) throw new HttpError(400, 'Le nom est obligatoire.');
@@ -247,7 +250,7 @@ router.post('/fournisseurs', manager, wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 
-router.patch('/fournisseurs/:id', manager, wrap(async (req, res) => {
+router.patch('/fournisseurs/:id', managerAny, wrap(async (req, res) => {
   const changes = {};
   for (const f of ['nom', 'contact', 'email', 'tel', 'notes', 'lien']) {
     if (f in req.body) {
@@ -307,12 +310,12 @@ router.get('/a-commander', user, wrap(async (_req, res) => {
 }));
 
 // ── Étiquettes et QR ─────────────────────────────────────
-const CODE_RE = /^[CEV]\d{5,}$/;
+const CODE_RE = /^[CEVB]\d{5,}$/;
 
-router.get('/etiquettes/formats', user, (_req, res) =>
+router.get('/etiquettes/formats', userAny, (_req, res) =>
   res.json(Object.entries(FORMATS).map(([key, f]) => ({ key, nom: f.nom, par_page: f.cols * f.rows }))));
 
-router.get('/etiquettes.pdf', manager, wrap(async (req, res) => {
+router.get('/etiquettes.pdf', managerAny, wrap(async (req, res) => {
   const codes = String(req.query.codes || '').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean);
   if (!codes.length || codes.some((c) => !CODE_RE.test(c))) throw new HttpError(400, 'Codes invalides (ex. C00042,E00007).');
   const copies = req.query.copies === undefined ? 1 : Number(req.query.copies);
@@ -325,7 +328,8 @@ router.get('/etiquettes.pdf', manager, wrap(async (req, res) => {
   const { rows } = await pool.query(
     `SELECT code, nom, unite FROM articles WHERE code = ANY($1)
      UNION ALL SELECT code, nom, NULL FROM emplacements WHERE code = ANY($1)
-     UNION ALL SELECT code, plaque || COALESCE(' · ' || modele, ''), NULL FROM vehicules WHERE code = ANY($1)`, [codes]);
+     UNION ALL SELECT code, plaque || COALESCE(' · ' || modele, ''), NULL FROM vehicules WHERE code = ANY($1)
+     UNION ALL SELECT p.code, m.nom || ' · ' || p.quantite_restante::float8::text || ' ' || m.unite, NULL FROM matiere_pieces p JOIN matieres m ON m.id = p.matiere_id WHERE p.code = ANY($1)`, [codes]);
   const byCode = Object.fromEntries(rows.map((r) => [r.code, r]));
   const items = codes.map((c) => byCode[c]).filter(Boolean);
   if (!items.length) throw new HttpError(404, 'Aucun code trouvé.');
@@ -336,7 +340,7 @@ router.get('/etiquettes.pdf', manager, wrap(async (req, res) => {
   pdf.pipe(res);
 }));
 
-router.get('/qr/:code.png', user, wrap(async (req, res) => {
+router.get('/qr/:code.png', userAny, wrap(async (req, res) => {
   const code = req.params.code.toUpperCase();
   if (!CODE_RE.test(code)) throw new HttpError(400, 'Code invalide');
   res.type('png').set('Cache-Control', 'private, max-age=3600').send(await qrPng(code, 400));

@@ -348,7 +348,7 @@ de semaine donne un écart nul ou expliqué.
   - [ ] Pilote armoire bleue R&D une semaine, inventaire de fin de semaine
 - [~] Phase 2 : commandes fournisseurs, matière
   - [x] Commandes : brouillon → envoyée → reçue (partielle), bon PDF, réception = entrées de stock, « attendu » pris en compte
-  - [ ] Matière suivie par morceau (question n°5 à trancher)
+  - [x] Matière suivie par morceau : app « Stock matière » (catalogue, morceaux, retraits, demandes, fournisseurs)
 - [ ] Phase 3 : parc machines
 - [~] Phase 4 : véhicules et réservations
   - [x] Parc (import du listing Excel), prise/retour avec km, dernier utilisateur, planning de réservations

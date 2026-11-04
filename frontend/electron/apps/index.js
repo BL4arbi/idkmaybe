@@ -50,6 +50,11 @@ const DEFS = {
     label: 'Véhicules',
     startHint: 'Le serveur logistique doit être démarré sur 192.168.0.134 (conteneur tacquet-logistique).',
   },
+  matiere: {
+    remote: true,
+    label: 'Stock matière',
+    startHint: 'Le serveur logistique doit être démarré sur 192.168.0.134 (conteneur tacquet-logistique).',
+  },
 };
 
 // First time an app runs in the Hub: bring over what the standalone app

@@ -172,7 +172,7 @@ CREATE INDEX IF NOT EXISTS mouvements_ligne_idx ON mouvements (commande_ligne_id
 -- Historique : les commandes et les véhicules y sont aussi.
 ALTER TABLE historique DROP CONSTRAINT IF EXISTS historique_entite_check;
 ALTER TABLE historique ADD CONSTRAINT historique_entite_check
-  CHECK (entite IN ('article', 'fournisseur', 'emplacement', 'commande', 'vehicule'));
+  CHECK (entite IN ('article', 'fournisseur', 'emplacement', 'commande', 'vehicule', 'matiere', 'piece', 'demande'));
 
 -- ═══ Véhicules ════════════════════════════════════════════════════════════
 CREATE SEQUENCE IF NOT EXISTS seq_vehicule START 1;   -- V00001
@@ -241,3 +241,106 @@ CREATE TABLE IF NOT EXISTS vehicule_reservations (
   CHECK (fin > debut)
 );
 CREATE INDEX IF NOT EXISTS vehicule_resa_idx ON vehicule_reservations (vehicule_id, debut) WHERE statut = 'active';
+
+-- ═══ Stock matière (matière brute) ════════════════════════════════════════
+-- Catalogue des matières (la liste grandit à chaque ajout), les morceaux réels (barre, tôle…)
+-- avec ce qu'il reste, chaque retrait tracé, et les demandes des utilisateurs.
+CREATE SEQUENCE IF NOT EXISTS seq_matiere_piece START 1;     -- B00001 (QR sur le morceau)
+CREATE SEQUENCE IF NOT EXISTS seq_matiere_demande START 1;   -- D00001
+
+CREATE TABLE IF NOT EXISTS matieres (
+  id             SERIAL PRIMARY KEY,
+  nom            TEXT NOT NULL,                 -- désignation complète, ex. « Inox 304L rond Ø30 »
+  nuance         TEXT,
+  forme          TEXT,                          -- barre ronde, plat, tube, tôle…
+  dimensions     TEXT,
+  unite          TEXT NOT NULL DEFAULT 'mm',    -- unité de mesure suivie (mm, m, kg, pièce…)
+  longueur_mini  NUMERIC(12,3) NOT NULL DEFAULT 0 CHECK (longueur_mini >= 0), -- sous ce reste : « chute »
+  stock_mini     NUMERIC(12,3) NOT NULL DEFAULT 0 CHECK (stock_mini >= 0),    -- alerte quand le total passe dessous
+  notes          TEXT,
+  actif          BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by_id  INT,
+  created_by_nom TEXT,
+  version        INT NOT NULL DEFAULT 1,
+  updated_at     TIMESTAMPTZ,
+  updated_by_id  INT,
+  updated_by_nom TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS matieres_nom_uq ON matieres (lower(nom));
+
+-- Qui fournit quelle matière (un fournisseur peut en fournir plusieurs, une matière en avoir plusieurs).
+CREATE TABLE IF NOT EXISTS matiere_fournisseurs (
+  matiere_id     INT NOT NULL REFERENCES matieres(id) ON DELETE CASCADE,
+  fournisseur_id INT NOT NULL REFERENCES fournisseurs(id),
+  reference      TEXT,
+  delai_jours    INT CHECK (delai_jours IS NULL OR delai_jours >= 0),
+  prix           NUMERIC(12,2) CHECK (prix IS NULL OR prix >= 0),
+  notes          TEXT,
+  PRIMARY KEY (matiere_id, fournisseur_id)
+);
+
+CREATE TABLE IF NOT EXISTS matiere_demandes (
+  id             SERIAL PRIMARY KEY,
+  code           TEXT NOT NULL UNIQUE,
+  matiere_id     INT REFERENCES matieres(id),
+  libelle        TEXT NOT NULL,                 -- matière demandée (reprise du catalogue ou saisie libre)
+  quantite       NUMERIC(12,3) NOT NULL CHECK (quantite > 0),
+  unite          TEXT,
+  affaire        TEXT,
+  urgence        TEXT NOT NULL DEFAULT 'normale' CHECK (urgence IN ('normale', 'urgente')),
+  commentaire    TEXT,
+  statut         TEXT NOT NULL DEFAULT 'demandee' CHECK (statut IN ('demandee', 'validee', 'commandee', 'recue', 'refusee', 'annulee')),
+  fournisseur_id INT REFERENCES fournisseurs(id),
+  reponse        TEXT,                          -- mot du gestionnaire (refus, délai…)
+  demandeur_id   INT,
+  demandeur_nom  TEXT NOT NULL,
+  traite_par_nom TEXT,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  version        INT NOT NULL DEFAULT 1,
+  updated_at     TIMESTAMPTZ,
+  updated_by_id  INT,
+  updated_by_nom TEXT
+);
+CREATE INDEX IF NOT EXISTS matiere_demandes_statut_idx ON matiere_demandes (statut);
+CREATE INDEX IF NOT EXISTS matiere_demandes_demandeur_idx ON matiere_demandes (demandeur_id);
+
+CREATE TABLE IF NOT EXISTS matiere_pieces (
+  id                SERIAL PRIMARY KEY,
+  code              TEXT NOT NULL UNIQUE,
+  matiere_id        INT NOT NULL REFERENCES matieres(id),
+  quantite_initiale NUMERIC(12,3) NOT NULL CHECK (quantite_initiale > 0),
+  quantite_restante NUMERIC(12,3) NOT NULL CHECK (quantite_restante >= 0),
+  statut            TEXT NOT NULL DEFAULT 'stock' CHECK (statut IN ('stock', 'chute', 'epuise')),
+  emplacement_id    INT REFERENCES emplacements(id),
+  fournisseur_id    INT REFERENCES fournisseurs(id),
+  n_coulee          TEXT,
+  certificat        TEXT,
+  notes             TEXT,
+  demande_id        INT REFERENCES matiere_demandes(id),
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by_id     INT,
+  created_by_nom    TEXT,
+  version           INT NOT NULL DEFAULT 1,
+  updated_at        TIMESTAMPTZ,
+  updated_by_id     INT,
+  updated_by_nom    TEXT
+);
+CREATE INDEX IF NOT EXISTS matiere_pieces_matiere_idx ON matiere_pieces (matiere_id, statut);
+
+-- Journal : réception, retraits (qui, combien, pour quelle affaire), corrections, rebut.
+CREATE TABLE IF NOT EXISTS matiere_mouvements (
+  id            BIGSERIAL PRIMARY KEY,
+  piece_id      INT NOT NULL REFERENCES matiere_pieces(id),
+  type          TEXT NOT NULL CHECK (type IN ('reception', 'prelevement', 'correction', 'rebut')),
+  delta         NUMERIC(12,3) NOT NULL,         -- négatif pour un retrait
+  restant_apres NUMERIC(12,3) NOT NULL,
+  affaire       TEXT,
+  commentaire   TEXT,
+  source        TEXT NOT NULL DEFAULT 'bureau' CHECK (source IN ('bureau', 'telephone')),
+  client_id     UUID UNIQUE,                    -- évite le double envoi (réseau coupé)
+  user_id       INT,
+  user_nom      TEXT NOT NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS matiere_mouvements_piece_idx ON matiere_mouvements (piece_id, id DESC);
