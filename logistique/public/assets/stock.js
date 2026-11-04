@@ -213,7 +213,15 @@
         <span class="grow"></span>
         ${isManager() ? '<button class="btn" id="edit">Modifier</button><button class="btn" id="photo">Photo</button><button class="btn" id="lab">Étiquette</button>' : ''}
       </div><div id="mvform"></div>` : (isManager() ? '<div class="sect row"><button class="btn" id="edit">Modifier / réactiver</button></div>' : '')}
-      <div class="sect"><h3>Journal (50 derniers mouvements)</h3>${journalTable(d.mouvements, { corrections: isManager(), unite: a.unite })}</div>`);
+      <div class="sect"><h3>Journal (50 derniers mouvements)</h3>${journalTable(d.mouvements, { corrections: isManager(), unite: a.unite })}</div>
+      <div class="sect"><h3>Historique de la fiche</h3><div id="hist" class="muted small">Chargement…</div></div>`);
+    api('GET', '/historique/article/' + a.id).then((rows) => {
+      const FIELDS = { nom: 'Nom', description: 'Description', unite: 'Unité', ref_fournisseur: 'Référence', fournisseur_id: 'Fournisseur', seuil_alerte: 'Seuil d’alerte', quantite_commande: 'Qté à commander', emplacement_defaut_id: 'Emplacement habituel', actif: 'Actif', photo: 'Photo' };
+      const el = m.querySelector('#hist');
+      if (!el) return;
+      el.innerHTML = rows.length ? `<table><tbody>${rows.map((h) => `<tr><td class="small">${esc(date(h.created_at))}</td><td class="small">${esc(h.user_nom || '')}</td>
+        <td class="small">${h.action === 'creation' ? 'Fiche créée' : Object.entries(h.changements).map(([k, c]) => k === 'photo' ? 'Photo changée' : `${esc(FIELDS[k] || k)} : ${esc(c.de ?? '—')} → ${esc(c.vers ?? '—')}`).join('<br>')}</td></tr>`).join('')}</tbody></table>` : 'Aucune modification.';
+    }).catch(() => { const el = m.querySelector('#hist'); if (el) el.textContent = ''; });
     m.querySelector('#x').onclick = closeModal;
     m.querySelectorAll('[data-mv]').forEach((b) => b.addEventListener('click', () => movementForm(m, d, b.dataset.mv)));
     m.querySelector('#edit')?.addEventListener('click', () => articleForm(a));
@@ -310,7 +318,7 @@
         nom: v('#nom'), unite: v('#unite'), ref_fournisseur: v('#ref'), fournisseur_id: v('#four') || null,
         seuil_alerte: v('#seuil'), quantite_commande: v('#qcmd'), emplacement_defaut_id: v('#empd') || null, description: v('#desc'),
       };
-      if (a) body.actif = m.querySelector('#actif').checked; else body.quantite_initiale = v('#init');
+      if (a) { body.actif = m.querySelector('#actif').checked; body.version = a.version; } else body.quantite_initiale = v('#init');
       ev.target.disabled = true;
       try {
         const r = a ? await api('PATCH', '/articles/' + a.id, body) : await api('POST', '/articles', body);
@@ -440,8 +448,8 @@
       if (!b) return;
       try {
         if (b.dataset.lab) labelsDialog([b.dataset.lab]);
-        if (b.dataset.ren) { const cur = emplacements.find((x) => x.id === Number(b.dataset.ren)); const nom = await askText('Renommer l’emplacement', { label: 'Nouveau nom', value: cur.nom, okLabel: 'Renommer' }); if (nom) { await api('PATCH', '/emplacements/' + cur.id, { nom }); emplacementsTab(); } }
-        if (b.dataset.tog) { const cur = emplacements.find((x) => x.id === Number(b.dataset.tog)); await api('PATCH', '/emplacements/' + cur.id, { actif: !cur.actif }); emplacementsTab(); }
+        if (b.dataset.ren) { const cur = emplacements.find((x) => x.id === Number(b.dataset.ren)); const nom = await askText('Renommer l’emplacement', { label: 'Nouveau nom', value: cur.nom, okLabel: 'Renommer' }); if (nom) { await api('PATCH', '/emplacements/' + cur.id, { nom, version: cur.version }); emplacementsTab(); } }
+        if (b.dataset.tog) { const cur = emplacements.find((x) => x.id === Number(b.dataset.tog)); await api('PATCH', '/emplacements/' + cur.id, { actif: !cur.actif, version: cur.version }); emplacementsTab(); }
       } catch (ex) { fail(ex); }
     };
   }
@@ -465,7 +473,7 @@
       m.querySelector('#ok').onclick = async () => {
         const v = (id) => m.querySelector('#' + id).value;
         const body = { nom: v('nom'), contact: v('contact'), email: v('email'), tel: v('tel'), lien: v('lien'), notes: v('notes') };
-        if (f) body.actif = m.querySelector('#actif').checked;
+        if (f) { body.actif = m.querySelector('#actif').checked; body.version = f.version; }
         try { f ? await api('PATCH', '/fournisseurs/' + f.id, body) : await api('POST', '/fournisseurs', body); closeModal(); fournisseursTab(); } catch (e) { m.querySelector('#err').textContent = e.message; }
       };
     };

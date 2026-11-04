@@ -294,3 +294,56 @@ test('cohérence : le stock recalculé depuis le journal = stock_actuel (toute l
   const { rows } = await db.query('SELECT count(*)::int AS n FROM stock_actuel WHERE quantite < 0');
   assert.equal(rows[0].n, 0);
 });
+
+test('modifications simultanées : la deuxième est refusée (409) et dit qui a modifié ; rien n’est écrasé', async () => {
+  const m2 = await makeUser(admin, 'gestionnaire');
+  const a = await makeArticle(manager.token, { nom: `Vis ${uid()}`, seuil_alerte: 2 });
+  const v = a.version;
+  assert.equal(v, 1);
+  // Les deux ouvrent la fiche (version 1) et enregistrent en même temps.
+  const [r1, r2] = await Promise.all([
+    api('PATCH', `/articles/${a.id}`, { token: manager.token, body: { seuil_alerte: '5', version: v } }),
+    api('PATCH', `/articles/${a.id}`, { token: m2.token, body: { seuil_alerte: '9', version: v } }),
+  ]);
+  const codes = [r1.status, r2.status].sort();
+  assert.deepEqual(codes, [200, 409]);
+  const loser = r1.status === 409 ? r1 : r2;
+  const winner = r1.status === 200 ? manager : m2;
+  assert.match(loser.data.error, new RegExp(winner.nom));
+  const fiche = (await api('GET', `/articles/${a.code}`, { token: worker.token })).data.article;
+  assert.equal(fiche.version, 2);
+  assert.equal(fiche.updated_by_nom, winner.nom);
+  // Avec la bonne version, la modification passe.
+  const ok = await api('PATCH', `/articles/${a.id}`, { token: manager.token, body: { seuil_alerte: '7', version: 2 } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.version, 3);
+});
+
+test('historique des fiches : qui, quand, avant → après (articles, fournisseurs, emplacements)', async () => {
+  const a = await makeArticle(manager.token, { nom: `Colle ${uid()}`, unite: 'L' });
+  const f = (await api('POST', '/fournisseurs', { token: manager.token, body: { nom: `Bricorama ${uid()}` } })).data;
+  await api('PATCH', `/articles/${a.id}`, { token: manager.token, body: { nom: 'Colle forte', fournisseur_id: f.id, version: 1 } });
+  // Aucun changement réel : pas de version ni d'historique en plus.
+  const same = await api('PATCH', `/articles/${a.id}`, { token: manager.token, body: { nom: 'Colle forte', version: 2 } });
+  assert.equal(same.data.version, 2);
+  const h = (await api('GET', `/historique/article/${a.id}`, { token: worker.token })).data;
+  assert.equal(h.length, 2);
+  assert.equal(h[0].action, 'modification');
+  assert.equal(h[0].user_nom, manager.nom);
+  assert.equal(h[0].changements.nom.de, a.nom);
+  assert.equal(h[0].changements.nom.vers, 'Colle forte');
+  assert.equal(h[0].changements.fournisseur_id.vers, f.nom);
+  assert.equal(h[1].action, 'creation');
+  // Fournisseur : lien, version et conflit.
+  const pf = await api('PATCH', `/fournisseurs/${f.id}`, { token: manager.token, body: { lien: 'exemple.fr', version: 1 } });
+  assert.equal(pf.data.lien, 'https://exemple.fr/');
+  assert.equal((await api('PATCH', `/fournisseurs/${f.id}`, { token: manager.token, body: { lien: 'x.fr', version: 1 } })).status, 409);
+  assert.equal((await api('PATCH', `/fournisseurs/${f.id}`, { token: manager.token, body: { lien: 'javascript:alert(1)' } })).status, 400);
+  // Emplacement : renommer deux fois avec la même version → conflit.
+  const e = await makeEmplacement(manager.token, `Rayon ${uid()}`);
+  assert.equal((await api('PATCH', `/emplacements/${e.id}`, { token: manager.token, body: { nom: 'Rayon A', version: 1 } })).status, 200);
+  assert.equal((await api('PATCH', `/emplacements/${e.id}`, { token: manager.token, body: { nom: 'Rayon B', version: 1 } })).status, 409);
+  const he = (await api('GET', `/historique/emplacement/${e.id}`, { token: worker.token })).data;
+  assert.equal(he[0].changements.nom.vers, 'Rayon A');
+  assert.equal((await api('GET', `/historique/article/${a.id}`, { token: outsider.token })).status, 403);
+});

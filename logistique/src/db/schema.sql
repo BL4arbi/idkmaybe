@@ -30,6 +30,29 @@ CREATE TABLE IF NOT EXISTS fournisseurs (
 
 ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS lien TEXT;   -- site / page de commande
 
+-- Modifications de fiches : version (contrôle d'édition simultanée) + qui/quand.
+ALTER TABLE emplacements ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE emplacements ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+ALTER TABLE emplacements ADD COLUMN IF NOT EXISTS updated_by_id INT;
+ALTER TABLE emplacements ADD COLUMN IF NOT EXISTS updated_by_nom TEXT;
+ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS updated_by_id INT;
+ALTER TABLE fournisseurs ADD COLUMN IF NOT EXISTS updated_by_nom TEXT;
+
+-- Historique des modifications de fiches (jamais effacé).
+CREATE TABLE IF NOT EXISTS historique (
+  id          BIGSERIAL PRIMARY KEY,
+  entite      TEXT NOT NULL CHECK (entite IN ('article', 'fournisseur', 'emplacement')),
+  entite_id   INT NOT NULL,
+  action      TEXT NOT NULL,                -- creation | modification
+  changements JSONB NOT NULL DEFAULT '{}',  -- { champ: { de, vers } }
+  user_id     INT,
+  user_nom    TEXT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS historique_entite_idx ON historique (entite, entite_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS articles (
   id                    SERIAL PRIMARY KEY,
   code                  TEXT NOT NULL UNIQUE,
@@ -49,6 +72,10 @@ CREATE TABLE IF NOT EXISTS articles (
   created_by_nom        TEXT
 );
 CREATE INDEX IF NOT EXISTS articles_nom_idx ON articles (lower(nom));
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS updated_by_id INT;
+ALTER TABLE articles ADD COLUMN IF NOT EXISTS updated_by_nom TEXT;
 
 -- Journal : on ne modifie ni ne supprime jamais une ligne. Une erreur se
 -- corrige par un mouvement 'correction' (inverse du mouvement visé).

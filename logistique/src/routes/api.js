@@ -8,6 +8,7 @@ import { HttpError, wrap, toQuantity } from '../utils.js';
 import { recordMovement, stockState } from '../services/stock.js';
 import { ARTICLE_SELECT, createArticle, ensureEmplacementPath, ensureFournisseur } from '../services/articles.js';
 import { labelsPdf, qrPng } from '../services/labels.js';
+import { updateRecord, historyOf, logHistory } from '../services/modifs.js';
 
 const router = Router();
 const uploadDir = () => path.resolve(process.env.UPLOAD_DIR || './uploads');
@@ -112,24 +113,21 @@ const PATCHABLE = {
 
 // Quantities are not editable here (only through movements).
 router.patch('/articles/:id', manager, wrap(async (req, res) => {
-  const sets = [];
-  const params = [];
+  const changes = {};
   for (const [field, fn] of Object.entries(PATCHABLE)) {
-    if (field in (req.body || {})) {
-      params.push(fn(req.body[field]));
-      sets.push(`${field} = $${params.length}`);
-    }
+    if (field in (req.body || {})) changes[field] = fn(req.body[field]);
   }
-  if (!sets.length) throw new HttpError(400, 'Rien à modifier.');
-  params.push(Number(req.params.id));
-  const { rowCount } = await pool.query(`UPDATE articles SET ${sets.join(', ')} WHERE id = $${params.length}`, params)
-    .catch((err) => {
-      if (err.code === '23503') throw new HttpError(400, 'Fournisseur ou emplacement inconnu.');
-      throw err;
-    });
-  if (!rowCount) throw new HttpError(404, 'Article introuvable');
+  if (!Object.keys(changes).length) throw new HttpError(400, 'Rien à modifier.');
+  await updateRecord('article', req.params.id, changes, req.user, { version: req.body.version })
+    .catch((err) => { throw err.status === 404 ? new HttpError(404, 'Article introuvable') : err; });
   const { rows } = await pool.query(`${ARTICLE_SELECT} WHERE a.id = $1`, [Number(req.params.id)]);
   res.json(rows[0]);
+}));
+
+// Who changed what on a record, newest first.
+router.get('/historique/:entite/:id', user, wrap(async (req, res) => {
+  if (!['article', 'fournisseur', 'emplacement'].includes(req.params.entite)) throw new HttpError(404, 'Inconnu');
+  res.json(await historyOf(req.params.entite, req.params.id));
 }));
 
 router.post('/articles/:id/photo', manager,
@@ -142,7 +140,7 @@ router.post('/articles/:id/photo', manager,
     fs.mkdirSync(path.join(uploadDir(), 'photos'), { recursive: true });
     const file = `${rows[0].code}-${Date.now()}.${ext}`;
     fs.writeFileSync(path.join(uploadDir(), 'photos', file), req.body);
-    await pool.query('UPDATE articles SET photo = $1 WHERE id = $2', [file, Number(req.params.id)]);
+    await updateRecord('article', req.params.id, { photo: file }, req.user);
     if (rows[0].photo) fs.rmSync(path.join(uploadDir(), 'photos', path.basename(rows[0].photo)), { force: true });
     res.json({ photo: file });
   }));
@@ -186,19 +184,19 @@ router.post('/emplacements', manager, wrap(async (req, res) => {
     if (err.code === '23503') throw new HttpError(400, 'Emplacement parent inconnu.');
     throw err;
   });
+  await logHistory(pool, { entite: 'emplacement', id: rows[0].id, action: 'creation', changes: { nom: { de: null, vers: nom } }, user: req.user });
   res.status(201).json(rows[0]);
 }));
 
 router.patch('/emplacements/:id', manager, wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const sets = [];
-  const params = [];
+  const changes = {};
   if ('nom' in req.body) {
     const nom = clean(req.body.nom);
     if (!nom) throw new HttpError(400, 'Le nom est obligatoire.');
-    params.push(nom); sets.push(`nom = $${params.length}`);
+    changes.nom = nom;
   }
-  if ('actif' in req.body) { params.push(!!req.body.actif); sets.push(`actif = $${params.length}`); }
+  if ('actif' in req.body) changes.actif = !!req.body.actif;
   if ('parent_id' in req.body) {
     const parent = req.body.parent_id ? Number(req.body.parent_id) : null;
     if (parent) {
@@ -209,17 +207,12 @@ router.patch('/emplacements/:id', manager, wrap(async (req, res) => {
          SELECT 1 FROM sub WHERE id = $2`, [id, parent]);
       if (rows.length) throw new HttpError(400, 'Un emplacement ne peut pas être placé dans lui-même.');
     }
-    params.push(parent); sets.push(`parent_id = $${params.length}`);
+    changes.parent_id = parent;
   }
-  if (!sets.length) throw new HttpError(400, 'Rien à modifier.');
-  params.push(id);
-  const { rows } = await pool.query(`UPDATE emplacements SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params)
-    .catch((err) => {
-      if (err.code === '23503') throw new HttpError(400, 'Emplacement parent inconnu.');
-      throw err;
-    });
-  if (!rows[0]) throw new HttpError(404, 'Emplacement introuvable');
-  res.json(rows[0]);
+  if (!Object.keys(changes).length) throw new HttpError(400, 'Rien à modifier.');
+  const row = await updateRecord('emplacement', id, changes, req.user, { version: req.body.version })
+    .catch((err) => { throw err.status === 404 ? new HttpError(404, 'Emplacement introuvable') : err; });
+  res.json(row);
 }));
 
 router.get('/fournisseurs', user, wrap(async (_req, res) => {
@@ -236,25 +229,24 @@ router.post('/fournisseurs', manager, wrap(async (req, res) => {
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [nom, clean(b.contact), clean(b.email), clean(b.tel), clean(b.notes), normLien(b.lien), req.user.id, req.user.nom]
   );
+  await logHistory(pool, { entite: 'fournisseur', id: rows[0].id, action: 'creation', changes: { nom: { de: null, vers: nom } }, user: req.user });
   res.status(201).json(rows[0]);
 }));
 
 router.patch('/fournisseurs/:id', manager, wrap(async (req, res) => {
-  const sets = [];
-  const params = [];
+  const changes = {};
   for (const f of ['nom', 'contact', 'email', 'tel', 'notes', 'lien']) {
     if (f in req.body) {
       const v = f === 'lien' ? normLien(req.body[f]) : clean(req.body[f]);
       if (f === 'nom' && !v) throw new HttpError(400, 'Le nom est obligatoire.');
-      params.push(v); sets.push(`${f} = $${params.length}`);
+      changes[f] = v;
     }
   }
-  if ('actif' in req.body) { params.push(!!req.body.actif); sets.push(`actif = $${params.length}`); }
-  if (!sets.length) throw new HttpError(400, 'Rien à modifier.');
-  params.push(Number(req.params.id));
-  const { rows } = await pool.query(`UPDATE fournisseurs SET ${sets.join(', ')} WHERE id = $${params.length} RETURNING *`, params);
-  if (!rows[0]) throw new HttpError(404, 'Fournisseur introuvable');
-  res.json(rows[0]);
+  if ('actif' in req.body) changes.actif = !!req.body.actif;
+  if (!Object.keys(changes).length) throw new HttpError(400, 'Rien à modifier.');
+  const row = await updateRecord('fournisseur', req.params.id, changes, req.user, { version: req.body.version })
+    .catch((err) => { throw err.status === 404 ? new HttpError(404, 'Fournisseur introuvable') : err; });
+  res.json(row);
 }));
 
 // ── Mouvements ───────────────────────────────────────────

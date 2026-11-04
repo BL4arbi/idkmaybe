@@ -1,6 +1,7 @@
 import { pool } from '../db/pool.js';
 import { HttpError, toQuantity } from '../utils.js';
 import { recordMovement } from './stock.js';
+import { logHistory } from './modifs.js';
 
 const clean = (v) => (v === undefined || v === null ? null : String(v).trim() || null);
 const optNumber = (v, label) => {
@@ -41,6 +42,7 @@ export async function createArticle(data, user, source = 'hub') {
     throw err;
   });
 
+  await logHistory(pool, { entite: 'article', id: rows[0].id, action: 'creation', changes: { nom: { de: null, vers: nom } }, user });
   if (initial > 0) {
     await recordMovement(
       { article: rows[0].code, type: 'entree', quantite: initial, dest: emplacement, commentaire: 'Stock initial', source },

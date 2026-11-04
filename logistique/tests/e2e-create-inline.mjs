@@ -72,7 +72,7 @@ try {
 
   await clickText('#tabs *', 'Fournisseurs');
   await p.waitForSelector('table a', { timeout: 8000 });
-  const href = await p.$eval('table a', (a) => a.href);
+  const href = await p.evaluate((n) => [...document.querySelectorAll('tr')].find((r) => r.innerText.includes(n)).querySelector('a').href, fName);
   assert.equal(href, 'https://wurth.fr/foret');
   ok('onglet Fournisseurs : lien complété en https et cliquable');
 
