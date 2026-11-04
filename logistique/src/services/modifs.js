@@ -5,7 +5,7 @@
 import { pool } from '../db/pool.js';
 import { HttpError } from '../utils.js';
 
-const TABLES = { article: 'articles', fournisseur: 'fournisseurs', emplacement: 'emplacements' };
+const TABLES = { article: 'articles', fournisseur: 'fournisseurs', emplacement: 'emplacements', commande: 'commandes', vehicule: 'vehicules' };
 const norm = (v) => (v === undefined || v === null || v === '' ? null : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
 // Readable value for the history (ids become names).

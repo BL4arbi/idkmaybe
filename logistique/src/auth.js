@@ -80,7 +80,7 @@ export function requireApp(appKey, min = 'user', { html = false } = {}) {
         throw new HttpError(403, 'Changez d’abord votre mot de passe temporaire dans le Hub.');
       }
       if (order.indexOf(role) < order.indexOf(min)) throw new HttpError(403, 'Droits insuffisants pour cette action.');
-      req.user = { id: identity.id, nom: identity.nom, role, isAdmin: identity.isAdmin };
+      req.user = { id: identity.id, nom: identity.nom, role, isAdmin: identity.isAdmin, apps: Object.keys(identity.roles) };
       next();
     } catch (err) {
       if (html && err.status && err.status !== 503) {

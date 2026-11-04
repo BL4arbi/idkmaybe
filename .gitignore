@@ -20,3 +20,8 @@ frontend/apps/
 # Logistics server: uploads and test captures stay local.
 logistique/uploads/
 logistique/e2e-shots/
+
+# Données réelles (plaques, personnes) : jamais dans le dépôt public
+Listing v*.xlsx
+*.xlsx
+!logistique/tests/**/*.xlsx

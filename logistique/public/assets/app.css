@@ -63,6 +63,8 @@ label.f > input, label.f > select, label.f > textarea { display: block; width: 1
 .badge { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--neutral-bg); color: var(--text); }
 .badge.warn { background: var(--warning-bg); color: var(--warning); font-weight: 600; }
 .badge.ok { background: var(--success-bg); color: var(--success); }
+.badge.info { background: var(--info-bg); color: var(--info); font-weight: 600; }
+.badge.bad { background: rgba(192, 54, 44, .12); color: var(--danger); font-weight: 600; }
 .badge.off { background: var(--neutral-bg); color: var(--muted); }
 
 .err { color: var(--danger); font-size: 13px; margin: 6px 0; min-height: 1em; }
@@ -139,3 +141,22 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .cols { grid-template-columns: 1fr; }
   .desk { padding: 10px; }
 }
+
+/* ── Planning des véhicules ── */
+.cal { overflow-x: auto; padding: 0; }
+.cal-row { display: grid; grid-template-columns: 190px minmax(560px, 1fr); border-bottom: 1px solid var(--border); min-height: 46px; }
+.cal-row:last-child { border-bottom: 0; }
+.cal-headrow { position: sticky; top: 0; background: var(--panel); min-height: 40px; }
+.cal-name { padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; gap: 1px; border-right: 1px solid var(--border); min-width: 0; }
+.cal-name small { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cal-name .badge { align-self: flex-start; margin-top: 2px; }
+.cal-track { position: relative; display: flex; cursor: pointer; }
+.cal-headrow .cal-track { cursor: default; }
+.cal-day { flex: 1 1 0; min-width: 0; border-left: 1px solid var(--border); text-align: center; font-size: 11px; display: flex; flex-direction: column; justify-content: center; color: var(--muted); }
+.cal-day:first-child { border-left: 0; }
+.cal-day.we { background: var(--neutral-bg); }
+.cal-day.today { background: var(--info-bg); }
+.cal-day b { color: var(--text-h); font-size: 12px; text-transform: capitalize; }
+.cal-bar { position: absolute; top: 7px; bottom: 7px; background: var(--info); color: #fff; border-radius: 6px; padding: 0 6px; font-size: 11px; line-height: 30px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+.cal-bar.mine { background: var(--accent); }
+.cal-bar:hover { filter: brightness(1.1); }

@@ -5,6 +5,7 @@ const appsView = {
     const apps = session.apps;
     container.append(
       el('h1', {}, `Bonjour ${session.user.full_name.split(' ')[0]}`),
+      el('div', { id: 'parc-banner' }),
       el('p', { class: 'muted' }, apps.length
         ? 'Vos applications :'
         : "Vous n'avez encore accès à aucune application. Demandez à l'administrateur de vous en ouvrir l'accès."),
@@ -17,5 +18,6 @@ const appsView = {
         el('div', { class: 'tile-name' }, a.name),
         el('div', { class: 'tile-desc' }, a.description || ''),
         badge(ROLE_LABELS[a.role] || a.role)))));
+    parcAlerts.paint();
   },
 };

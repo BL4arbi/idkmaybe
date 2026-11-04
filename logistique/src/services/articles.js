@@ -14,11 +14,16 @@ const optNumber = (v, label) => {
 export const ARTICLE_SELECT = `
   SELECT a.*, f.nom AS fournisseur_nom, ec.chemin AS emplacement_defaut_chemin,
          COALESCE(t.total, 0) AS total,
-         (a.seuil_alerte IS NOT NULL AND COALESCE(t.total, 0) <= a.seuil_alerte) AS a_commander
+         COALESCE(cm.attendu, 0) AS en_commande,
+         (a.seuil_alerte IS NOT NULL AND COALESCE(t.total, 0) <= a.seuil_alerte) AS stock_bas,
+         (a.seuil_alerte IS NOT NULL AND COALESCE(t.total, 0) + COALESCE(cm.attendu, 0) <= a.seuil_alerte) AS a_commander
     FROM articles a
     LEFT JOIN fournisseurs f ON f.id = a.fournisseur_id
     LEFT JOIN emplacements_chemin ec ON ec.id = a.emplacement_defaut_id
-    LEFT JOIN (SELECT article_id, SUM(quantite) AS total FROM stock_actuel GROUP BY article_id) t ON t.article_id = a.id`;
+    LEFT JOIN (SELECT article_id, SUM(quantite) AS total FROM stock_actuel GROUP BY article_id) t ON t.article_id = a.id
+    LEFT JOIN (SELECT l.article_id, SUM(GREATEST(l.quantite_commandee - l.quantite_recue, 0)) AS attendu
+                 FROM commande_lignes l JOIN commandes c ON c.id = l.commande_id
+                WHERE c.statut IN ('envoyee', 'partielle') GROUP BY l.article_id) cm ON cm.article_id = a.id`;
 
 // Finds the unit (any case) or adds it to the shared list; returns the name as stored.
 export async function ensureUnite(nom, user) {

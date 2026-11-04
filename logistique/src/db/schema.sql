@@ -128,3 +128,116 @@ CREATE OR REPLACE VIEW emplacements_chemin AS
     SELECT e.id, t.chemin || ' > ' || e.nom FROM emplacements e JOIN t ON e.parent_id = t.id
   )
   SELECT id, chemin FROM t;
+
+-- ═══ Commandes fournisseurs ═══════════════════════════════════════════════
+-- brouillon -> envoyee -> partielle -> recue ; annulee. Une réception = mouvements
+-- d'entrée rattachés à la ligne (mouvements.commande_ligne_id) : le stock reste
+-- toujours le journal.
+CREATE SEQUENCE IF NOT EXISTS seq_commande START 1;   -- BC00001
+
+CREATE TABLE IF NOT EXISTS commandes (
+  id               SERIAL PRIMARY KEY,
+  code             TEXT NOT NULL UNIQUE,
+  fournisseur_id   INT NOT NULL REFERENCES fournisseurs(id),
+  statut           TEXT NOT NULL DEFAULT 'brouillon' CHECK (statut IN ('brouillon', 'envoyee', 'partielle', 'recue', 'annulee')),
+  reference        TEXT,             -- n° de commande / confirmation chez le fournisseur
+  date_attendue    DATE,
+  commentaire      TEXT,
+  date_envoi       TIMESTAMPTZ,
+  envoyee_par_nom  TEXT,
+  date_cloture     TIMESTAMPTZ,
+  version          INT NOT NULL DEFAULT 1,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by_id    INT,
+  created_by_nom   TEXT,
+  updated_at       TIMESTAMPTZ,
+  updated_by_id    INT,
+  updated_by_nom   TEXT
+);
+CREATE INDEX IF NOT EXISTS commandes_statut_idx ON commandes (statut, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS commande_lignes (
+  id                  SERIAL PRIMARY KEY,
+  commande_id         INT NOT NULL REFERENCES commandes(id),
+  article_id          INT NOT NULL REFERENCES articles(id),
+  quantite_commandee  NUMERIC NOT NULL CHECK (quantite_commandee > 0),
+  quantite_recue      NUMERIC NOT NULL DEFAULT 0 CHECK (quantite_recue >= 0),
+  UNIQUE (commande_id, article_id)
+);
+CREATE INDEX IF NOT EXISTS commande_lignes_article_idx ON commande_lignes (article_id);
+
+ALTER TABLE mouvements ADD COLUMN IF NOT EXISTS commande_ligne_id INT REFERENCES commande_lignes(id);
+CREATE INDEX IF NOT EXISTS mouvements_ligne_idx ON mouvements (commande_ligne_id) WHERE commande_ligne_id IS NOT NULL;
+
+-- Historique : les commandes et les véhicules y sont aussi.
+ALTER TABLE historique DROP CONSTRAINT IF EXISTS historique_entite_check;
+ALTER TABLE historique ADD CONSTRAINT historique_entite_check
+  CHECK (entite IN ('article', 'fournisseur', 'emplacement', 'commande', 'vehicule'));
+
+-- ═══ Véhicules ════════════════════════════════════════════════════════════
+CREATE SEQUENCE IF NOT EXISTS seq_vehicule START 1;   -- V00001
+
+CREATE TABLE IF NOT EXISTS vehicules (
+  id                        SERIAL PRIMARY KEY,
+  code                      TEXT NOT NULL UNIQUE,
+  plaque                    TEXT NOT NULL,
+  modele                    TEXT,
+  attribution               TEXT,          -- personne ou service à qui il est affecté (ex. « Agence du nord »)
+  etat                      TEXT NOT NULL DEFAULT 'disponible' CHECK (etat IN ('disponible', 'en_maintenance', 'hors_service')),
+  date_controle_technique   DATE,
+  date_controle_pollution   DATE,
+  date_assurance            DATE,
+  date_entretien            DATE,
+  kilometrage               INT CHECK (kilometrage IS NULL OR kilometrage >= 0),
+  notes                     TEXT,
+  actif                     BOOLEAN NOT NULL DEFAULT TRUE,
+  version                   INT NOT NULL DEFAULT 1,
+  created_at                TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by_id             INT,
+  created_by_nom            TEXT,
+  updated_at                TIMESTAMPTZ,
+  updated_by_id             INT,
+  updated_by_nom            TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS vehicules_plaque_uq ON vehicules (upper(replace(replace(plaque, '-', ''), ' ', '')));
+
+-- Prises / retours : qui a eu le véhicule, quand, kilométrage, pour quelle affaire.
+-- L'index partiel garantit en base qu'un véhicule n'a qu'une sortie en cours.
+CREATE TABLE IF NOT EXISTS vehicule_usages (
+  id               BIGSERIAL PRIMARY KEY,
+  vehicule_id      INT NOT NULL REFERENCES vehicules(id),
+  user_id          INT,
+  user_nom         TEXT NOT NULL,
+  debut            TIMESTAMPTZ NOT NULL DEFAULT now(),
+  fin              TIMESTAMPTZ,
+  km_debut         INT,
+  km_fin           INT,
+  affaire          TEXT,
+  commentaire      TEXT,
+  source           TEXT NOT NULL DEFAULT 'hub',
+  cloture_par_nom  TEXT,          -- renseigné si quelqu'un d'autre a clôturé (oubli de retour)
+  cloture_note     TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS vehicule_usage_ouvert_uq ON vehicule_usages (vehicule_id) WHERE fin IS NULL;
+CREATE INDEX IF NOT EXISTS vehicule_usages_idx ON vehicule_usages (vehicule_id, debut DESC);
+
+-- Planning : réservations (un conflit est refusé, vérifié sous verrou du véhicule).
+CREATE TABLE IF NOT EXISTS vehicule_reservations (
+  id               SERIAL PRIMARY KEY,
+  vehicule_id      INT NOT NULL REFERENCES vehicules(id),
+  user_id          INT,
+  user_nom         TEXT NOT NULL,        -- pour qui (par défaut celui qui réserve)
+  debut            TIMESTAMPTZ NOT NULL,
+  fin              TIMESTAMPTZ NOT NULL,
+  affaire          TEXT,
+  motif            TEXT,
+  statut           TEXT NOT NULL DEFAULT 'active' CHECK (statut IN ('active', 'annulee')),
+  version          INT NOT NULL DEFAULT 1,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by_id    INT,
+  created_by_nom   TEXT,
+  annulee_par_nom  TEXT,
+  annulee_at       TIMESTAMPTZ,
+  CHECK (fin > debut)
+);
+CREATE INDEX IF NOT EXISTS vehicule_resa_idx ON vehicule_reservations (vehicule_id, debut) WHERE statut = 'active';

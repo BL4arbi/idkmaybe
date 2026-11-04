@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('hub', {
   info: () => ipcRenderer.invoke('hub:info'),
+  vehiculeAlertes: (token) => ipcRenderer.invoke('logistique:alertes', token),
   getSession: () => ipcRenderer.invoke('session:get'),
   setSession: (data) => ipcRenderer.invoke('session:set', data),
   clearSession: () => ipcRenderer.invoke('session:clear'),

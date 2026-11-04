@@ -29,7 +29,7 @@
       </div>
       <div style="text-align:right">
         <div class="q">${num(a.total)} <span class="muted small">${esc(a.unite)}</span></div>
-        ${a.a_commander ? '<span class="badge warn">à commander</span>' : ''}
+        ${a.a_commander ? '<span class="badge warn">à commander</span>' : a.en_commande > 0 ? `<span class="badge info">${num(a.en_commande)} attendus</span>` : ''}
       </div>
     </a>`;
 
@@ -37,7 +37,8 @@
   async function home() {
     app.innerHTML = `${top('Stock')}
       <input type="search" id="q" placeholder="Nom, code (C00042)…" autocomplete="off" aria-label="Rechercher un article">
-      <div id="list"></div>`;
+      <div id="list"></div>
+      ${me.apps?.includes('vehicules') ? '<a class="big neutral" href="/m/vehicules" style="text-align:center;text-decoration:none;margin-top:18px">🚗 Aller aux véhicules</a>' : ''}`;
     wireTop();
     const list = document.getElementById('list');
     const q = document.getElementById('q');
@@ -64,8 +65,9 @@
     const params = new URLSearchParams(location.search);
     let data;
     let emps;
+    let waiting = [];
     try {
-      [data, emps] = await Promise.all([api('GET', '/articles/' + encodeURIComponent(code)), api('GET', '/emplacements')]);
+      [data, emps, waiting] = await Promise.all([api('GET', '/articles/' + encodeURIComponent(code)), api('GET', '/emplacements'), api('GET', '/commandes/en-attente/' + encodeURIComponent(code)).catch(() => [])]);
     } catch (e) {
       app.innerHTML = `${top('Stock')}<p class="err">${esc(e.message)}</p><a class="big neutral" href="/m" style="text-align:center;text-decoration:none">Rechercher un article</a>`;
       return wireTop();
@@ -98,6 +100,8 @@
           <div><b>${num(stockAt(emp))}</b><span class="muted small">ici (${esc(a.unite)})</span></div>
           <div><b>${num(data.total)}</b><span class="muted small">au total${a.seuil_alerte !== null ? ' · seuil ' + num(a.seuil_alerte) : ''}</span></div>
         </div>
+        ${waiting.map((w) => `<div class="card" style="border-color:var(--info)"><span class="badge info">${num(w.quantite_commandee - w.quantite_recue)} ${esc(a.unite)} attendus</span> <span class="small">${esc(w.code)} chez ${esc(w.fournisseur_nom)}${w.date_attendue ? ', prévus le ' + new Date(String(w.date_attendue).slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR') : ''}</span>
+          ${a.actif ? `<button class="big put" data-recv="${w.ligne_id}" data-rest="${w.quantite_commandee - w.quantite_recue}" style="margin-bottom:0">Réceptionner ${num(w.quantite_commandee - w.quantite_recue)}</button>` : ''}</div>`).join('')}
         ${a.actif ? `
         <button class="big take" data-act="sortie">Prendre</button>
         <button class="big put" data-act="entree">Remettre</button>
@@ -118,15 +122,16 @@
       });
       document.getElementById('emp').addEventListener('change', (e) => { emp = Number(e.target.value); render(); });
       app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => sheet(b.dataset.act)));
+      app.querySelectorAll('[data-recv]').forEach((b) => b.addEventListener('click', () => sheet('entree', { ligne: Number(b.dataset.recv), rest: Number(b.dataset.rest) })));
     };
 
     const label = (m) => ({ entree: 'Entrée', sortie: 'Sortie', transfert: 'Transfert', inventaire: 'Inventaire', correction: 'Correction' }[m.type]);
 
     // The action sheet: quantity, place, comment, Valider.
-    const sheet = (type) => {
-      const titles = { sortie: 'Prendre', entree: 'Remettre', inventaire: 'Inventaire' };
+    const sheet = (type, recv) => {
+      const titles = { sortie: 'Prendre', entree: recv ? 'Réceptionner la commande' : 'Remettre', inventaire: 'Inventaire' };
       const clientId = uuid(); // kept across retries: a resend never records twice
-      let qty = type === 'inventaire' ? stockAt(emp) : 1;
+      let qty = type === 'inventaire' ? stockAt(emp) : recv ? recv.rest : 1;
       const step = a.unite === 'L' || a.unite === 'm' ? 0.5 : 1;
       app.innerHTML = `${top(a.code)}
         <div class="sheet-title">${titles[type]}</div>
@@ -168,7 +173,9 @@
         try {
           const body = { article: a.code, type, quantite: q, commentaire: document.getElementById('com').value, source: 'telephone', client_id: clientId };
           if (type === 'sortie') body.origine = where; else body.dest = where;
+          if (recv) body.commande_ligne_id = recv.ligne;
           const r = await api('POST', '/mouvements', body);
+          lastRecv = !!recv;
           done(type, q, r);
         } catch (e) {
           err.textContent = e.message;
@@ -177,8 +184,9 @@
       };
     };
 
+    let lastRecv = false;
     const done = (type, q, r) => {
-      const verb = { sortie: 'Pris', entree: 'Remis', inventaire: 'Inventaire' }[type];
+      const verb = { sortie: 'Pris', entree: waiting.length && lastRecv ? 'Reçu' : 'Remis', inventaire: 'Inventaire' }[type];
       const msg = type === 'inventaire' ? `Inventaire : ${num(q)} ${a.unite}` : `${verb} : ${num(q)} ${a.unite}`;
       const left = r.par_emplacement.find((p) => p.emplacement_id === emp)?.quantite || 0;
       const overlay = document.createElement('div');

@@ -6,6 +6,8 @@ import 'dotenv/config';
 import { hubUrl, requireApp, messagePage } from './auth.js';
 import { HttpError, wrap } from './utils.js';
 import api from './routes/api.js';
+import commandes from './routes/commandes.js';
+import vehicules from './routes/vehicules.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(__dirname, '..', 'public');
@@ -19,6 +21,8 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/assets', express.static(path.join(pub, 'assets'), { maxAge: '5m' }));
 app.get('/logo.png', (_req, res) => res.sendFile(path.join(pub, 'logo.png')));
 
+app.use('/api/vehicules', express.json({ limit: '1mb' }), vehicules);
+app.use('/api/commandes', express.json({ limit: '1mb' }), commandes);
 app.use('/api', express.json({ limit: '1mb' }), api);
 
 // ── Phone login: the Hub's email + password, relayed to the Hub ──────────
@@ -53,8 +57,8 @@ app.post('/m/login', express.json({ limit: '10kb' }), wrap(async (req, res) => {
     if (hub.status === 401) attempts.get(ip).push(Date.now());
     throw new HttpError(hub.status === 401 || hub.status === 403 ? hub.status : 502, body.error || 'Connexion impossible.');
   }
-  if (!(body.apps || []).some((a) => a.key === 'stock')) {
-    throw new HttpError(403, 'Votre compte n’a pas accès à l’application Stock. Demandez-le à l’administrateur du Hub.');
+  if (!(body.apps || []).some((a) => ['stock', 'vehicules', 'machines'].includes(a.key))) {
+    throw new HttpError(403, 'Votre compte n’a accès ni au Stock ni aux Véhicules. Demandez-le à l’administrateur du Hub.');
   }
   if (body.user?.must_change_password) {
     throw new HttpError(403, 'Changez d’abord votre mot de passe temporaire dans le Hub (sur le PC), puis reconnectez-vous ici.');
@@ -74,10 +78,14 @@ const stockPage = requireApp('stock', 'user', { html: true });
 app.get('/stock', stockPage, (_req, res) => res.sendFile(path.join(pub, 'stock.html')));
 app.get(['/m', '/m/article/:code', '/m/emplacement/:code'], stockPage, (_req, res) => res.sendFile(path.join(pub, 'm.html')));
 
+const vehPage = requireApp('vehicules', 'user', { html: true });
+app.get('/vehicules', vehPage, (_req, res) => res.sendFile(path.join(pub, 'vehicules.html')));
+app.get(['/m/vehicules', '/m/vehicule/:code'], vehPage, (_req, res) => res.sendFile(path.join(pub, 'mv.html')));
+
 // What the QR codes hold: PUBLIC_URL/q/CODE. The first letter says what it is.
 app.get('/q/:code', (req, res) => {
   const code = req.params.code.toUpperCase();
-  const target = { C: 'article', E: 'emplacement' }[code[0]];
+  const target = { C: 'article', E: 'emplacement', V: 'vehicule' }[code[0]];
   if (!target || !/^[A-Z]\d{5,}$/.test(code)) {
     return res.status(404).type('html').send(messagePage('Étiquette inconnue.'));
   }
@@ -91,7 +99,7 @@ app.use((err, req, res, _next) => {
   if (err.type === 'entity.parse.failed') err = new HttpError(400, 'Requête illisible.');
   if (err.type === 'entity.too.large') err = new HttpError(413, 'Fichier trop volumineux.');
   if (!err.status) console.error(err);
-  res.status(err.status || 500).json({ error: err.status ? err.message : 'Erreur interne du serveur' });
+  res.status(err.status || 500).json({ error: err.status ? err.message : 'Erreur interne du serveur', ...(err.status && typeof err.code === 'string' ? { code: err.code } : {}) });
 });
 
 export default app;

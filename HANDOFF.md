@@ -387,3 +387,41 @@ node tests/qr-decode.mjs                  # le QR contient bien PUBLIC_URL/q/COD
 Reste à faire à la main avant mise en service : essai sur un vrai iPhone et un
 vrai Android sur le Wi-Fi, impression et lecture d'une vraie étiquette, mise en
 service sur 134, release du Hub (la tuile « Stock » n'apparaît qu'après).
+
+## 15. Commandes fournisseurs, véhicules, rappels (même serveur `logistique/`)
+
+**Commandes** (`src/routes/commandes.js`, onglet « Commandes » du Stock)
+- Statuts : brouillon → envoyée → reçue en partie → reçue ; annulée. « Créer les bons depuis À commander »
+  fait un brouillon par fournisseur (quantité habituelle `quantite_commande`, sinon seuil − stock). Aucun envoi
+  automatique : le gestionnaire valide, imprime le bon (PDF) et le transmet lui-même (« Marquer comme envoyée »).
+- Une réception = un mouvement d'**entrée** rattaché à la ligne (`mouvements.commande_ligne_id`) ; la ligne et le
+  statut sont mis à jour dans la même transaction (verrou sur la commande). Corriger la réception corrige aussi la ligne.
+  Une commande soldée refuse une réception de plus. Téléphone : bouton « Réceptionner N » sur la page de l'article.
+- **Attendu** = quantités commandées non reçues des commandes envoyées/partielles. `a_commander` = stock + attendu ≤ seuil ;
+  `stock_bas` = stock ≤ seuil. « À commander » liste aussi « déjà commandé, en attente de livraison ».
+- Concurrence : version sur chaque commande (409 « modifiée par X »), historique `historique` (entité `commande`).
+  L'utilisateur courant est passé en paramètre (jamais en variable partagée).
+- Pas encore fait : **matière suivie par morceau** (question n°5 du plan : par morceau ou par quantité ?).
+
+**Véhicules** (`src/routes/vehicules.js`, app Hub `vehicules`, rôles `user` / `gestionnaire`)
+- Pages : `/vehicules` (bureau : Planning calendrier, Parc, Rappels) et `/m/vehicules`, `/m/vehicule/V00001` (téléphone,
+  QR sur le pare-soleil, `/q/V…`). Étiquettes QR : `/api/vehicules/etiquettes.pdf` (mêmes tailles que le stock).
+- Prise / retour : kilométrage (retour ≥ départ, compteur jamais en arrière), n° d'affaire. **Une seule sortie en cours par
+  véhicule, garantie par un index unique partiel en base.** Oubli de retour : le suivant confirme et la sortie précédente
+  est clôturée à son nom. Rendre pour un autre : gestionnaire seulement. « Dernière personne à l'avoir utilisé » = dernière ligne
+  de `vehicule_usages`.
+- Planning : `vehicule_reservations`, conflit refusé (message avec le nom et les horaires), vérifié sous verrou du véhicule ;
+  modifier/annuler : son auteur ou un gestionnaire. Une prise pendant la réservation d'un autre demande confirmation.
+- **Rappels** (contrôle technique, pollution, assurance, entretien ; retard / ≤ 7 j / ≤ 30 j) : `GET /api/vehicules/alertes`,
+  **gestionnaire seulement** (403 sinon, et les rappels sont absents de la liste pour un utilisateur simple). Côté Hub :
+  `frontend/renderer/js/parc-alertes.js` (bannière sur l'accueil + pastille sur le menu « Véhicules », toutes les 30 min, via
+  l'IPC `logistique:alertes` du processus principal) : seulement si le compte est gestionnaire de l'app `vehicules`.
+- Import du listing Excel (`POST /api/vehicules/import`, bouton « Importer un Excel » du Parc) : colonnes N° d'immatriculation,
+  Modèle, Attribution, contrôle pollution / technique (assurance, entretien, km si présents) ; titre répété ignoré ; plaques déjà
+  connues ignorées (ou dates mises à jour avec « maj »). **Le fichier réel contient des noms de personnes : il est dans
+  `.gitignore` (`*.xlsx`), jamais dans le dépôt public.**
+- Le login téléphone accepte un compte qui a le Stock **ou** les Véhicules.
+- Tests : `npm test` (32 : stock, commandes, véhicules) ; navigateur : `e2e-commandes.mjs`, `e2e-vehicules.mjs`
+  (importe aussi le vrai listing s'il est présent), `e2e-hub-parc.mjs` (vrai Hub). Tous contre la pile **locale** seulement.
+- Mise en service : app `vehicules` ajoutée à `backend/src/db/schema.sql` (copie dans `dist/tacquet-134/hub-server`) → INSTALLER.bat
+  puis donner l'accès « Véhicules » dans Administration ; release du Hub pour la tuile, la bannière et la pastille.

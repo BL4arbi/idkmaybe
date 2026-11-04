@@ -65,6 +65,29 @@ export async function stockState(db, articleId) {
   return { par_emplacement: rows, total: Math.round(total * 1000) / 1000 };
 }
 
+// Counts a received quantity on an order line (delta < 0 undoes it) and recomputes the order status.
+// Runs inside the movement's transaction; the order row is locked so two people receiving at once stay exact.
+async function applyReception(client, ligneId, articleId, delta, { strict }) {
+  const { rows } = await client.query(
+    `SELECT l.id, l.article_id, l.quantite_recue, c.id AS commande_id, c.code, c.statut
+       FROM commande_lignes l JOIN commandes c ON c.id = l.commande_id WHERE l.id = $1 FOR UPDATE OF c, l`, [Number(ligneId)]);
+  const l = rows[0];
+  if (!l) throw new HttpError(404, 'Ligne de commande introuvable');
+  if (l.article_id !== articleId) throw new HttpError(400, 'Cette ligne de commande concerne un autre article.');
+  if (strict && !['envoyee', 'partielle'].includes(l.statut)) {
+    throw new HttpError(409, `La commande ${l.code} n’est pas en attente de réception (${l.statut}).`);
+  }
+  await client.query('UPDATE commande_lignes SET quantite_recue = GREATEST(0, quantite_recue + $1) WHERE id = $2', [delta, l.id]);
+  if (l.statut === 'annulee' || l.statut === 'brouillon') return;
+  const { rows: sum } = await client.query(
+    `SELECT bool_and(quantite_recue >= quantite_commandee) AS tout, bool_or(quantite_recue > 0) AS un
+       FROM commande_lignes WHERE commande_id = $1`, [l.commande_id]);
+  const statut = sum[0].tout ? 'recue' : sum[0].un ? 'partielle' : 'envoyee';
+  await client.query(
+    `UPDATE commandes SET statut = $1, date_cloture = CASE WHEN $1 = 'recue' THEN COALESCE(date_cloture, now()) ELSE NULL END,
+            version = version + 1 WHERE id = $2`, [statut, l.commande_id]);
+}
+
 // input: { article (code), type, quantite, origine, dest, commentaire, source, client_id, corrige_id }
 // user: { id, nom, role }
 export async function recordMovement(input, user) {
@@ -119,6 +142,7 @@ export async function recordMovement(input, user) {
       const quantite = toQuantity(input.quantite);
       const dest = await getEmplacement(client, input.dest ?? article.emplacement_defaut_id, 'Emplacement');
       await adjust(client, article, dest, quantite);
+      if (input.commande_ligne_id) await applyReception(client, input.commande_ligne_id, articleId, quantite, { strict: true });
       row = { quantite, origine: null, dest, ecart: null };
     } else if (type === 'sortie') {
       const quantite = toQuantity(input.quantite);
@@ -160,6 +184,7 @@ export async function recordMovement(input, user) {
       const q = target.quantite;
       if (target.type === 'entree') {
         await adjust(client, article, target.emplacement_dest_id, -q);
+        if (target.commande_ligne_id) await applyReception(client, target.commande_ligne_id, articleId, -q, { strict: false });
         row = { quantite: q, origine: target.emplacement_dest_id, dest: null, ecart: null };
       } else if (target.type === 'sortie') {
         await adjust(client, article, target.emplacement_origine_id, q);
@@ -177,10 +202,11 @@ export async function recordMovement(input, user) {
 
     const { rows: inserted } = await client.query(
       `INSERT INTO mouvements (article_id, type, quantite, emplacement_origine_id, emplacement_dest_id, ecart,
-                               commentaire, source, corrige_id, client_id, created_by_id, created_by_nom)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+                               commentaire, source, corrige_id, client_id, created_by_id, created_by_nom, commande_ligne_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
       [articleId, type, row.quantite, row.origine, row.dest, row.ecart, commentaire, source,
-        target ? target.id : null, clientId, user.id, user.nom]
+        target ? target.id : null, clientId, user.id, user.nom,
+        type === 'entree' && input.commande_ligne_id ? Number(input.commande_ligne_id) : null]
     );
     await client.query('COMMIT');
     return { mouvement: inserted[0], deja_enregistre: false, ...(await stockState(client, articleId)) };

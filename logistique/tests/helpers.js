@@ -37,12 +37,12 @@ export async function adminToken() {
 }
 
 // A real Hub account with the given Stock role (null = no access to the app).
-export async function makeUser(admin, role, { changePassword = true } = {}) {
+export async function makeUser(admin, role, { changePassword = true, access } = {}) {
   const email = `test-${uid()}@tacquet-industries.fr`;
   const created = await hub('POST', '/api/admin/users', { token: admin, body: { full_name: `Test ${role || 'sans accès'} ${uid()}`, company_email: email, password: 'Temp1234' } });
   if (created.status !== 201) throw new Error('create user: ' + JSON.stringify(created.data));
   const { user } = created.data;
-  if (role) await hub('PUT', `/api/admin/users/${user.id}/access`, { token: admin, body: { access: { stock: role } } });
+  if (role || access) await hub('PUT', `/api/admin/users/${user.id}/access`, { token: admin, body: { access: access || { stock: role } } });
   const login = await hub('POST', '/api/auth/login', { body: { identifier: email, password: 'Temp1234' } });
   let token = login.data.token;
   if (changePassword) {

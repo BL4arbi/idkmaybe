@@ -346,7 +346,13 @@ de semaine donne un écart nul ou expliqué.
   - [ ] Mise en service sur 134 + release du Hub
   - [ ] Essai réel iPhone + Android, étiquette imprimée et scannée
   - [ ] Pilote armoire bleue R&D une semaine, inventaire de fin de semaine
-- [ ] Phase 2 : commandes fournisseurs, matière
+- [~] Phase 2 : commandes fournisseurs, matière
+  - [x] Commandes : brouillon → envoyée → reçue (partielle), bon PDF, réception = entrées de stock, « attendu » pris en compte
+  - [ ] Matière suivie par morceau (question n°5 à trancher)
 - [ ] Phase 3 : parc machines
-- [ ] Phase 4 : véhicules et réservations
+- [~] Phase 4 : véhicules et réservations
+  - [x] Parc (import du listing Excel), prise/retour avec km, dernier utilisateur, planning de réservations
+  - [x] Rappels contrôle technique / pollution… pour le gestionnaire du parc (bannière + pastille dans le Hub)
+  - [ ] Mise en service sur 134, import du vrai listing, essai téléphone, release du Hub
+  - [ ] Réservation des machines (même principe, quand le parc machines existera)
 - [ ] Phase 5 : accès hors Wi-Fi (VPN/HTTPS), scan dans la page

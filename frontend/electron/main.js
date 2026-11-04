@@ -90,6 +90,21 @@ ipcMain.handle('session:clear', () => {
   }
 });
 
+// Fleet reminders (contrôle technique…) for the Véhicules manager: asked from here so the page
+// needs no cross-origin access. The server answers 403 to anyone who is not the fleet manager.
+ipcMain.handle('logistique:alertes', async (_e, token) => {
+  if (typeof token !== 'string' || !token) return null;
+  try {
+    const res = await fetch(`${logistiqueUrl}/api/vehicules/alertes`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.handle('hub:info', () => ({
   version: app.getVersion(),
   serverUrl,

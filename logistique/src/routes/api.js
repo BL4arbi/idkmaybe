@@ -45,7 +45,7 @@ router.get('/articles', user, wrap(async (req, res) => {
              UNION ALL SELECT e.id FROM emplacements e JOIN sub ON e.parent_id = sub.id)`;
     where.push('EXISTS (SELECT 1 FROM stock_actuel s WHERE s.article_id = a.id AND s.quantite > 0 AND s.emplacement_id IN (SELECT id FROM sub))');
   }
-  if (req.query.a_commander === '1') where.push('(a.seuil_alerte IS NOT NULL AND COALESCE(t.total, 0) <= a.seuil_alerte)');
+  if (req.query.a_commander === '1') where.push('(a.seuil_alerte IS NOT NULL AND COALESCE(t.total, 0) + COALESCE(cm.attendu, 0) <= a.seuil_alerte)');
   const { rows } = await pool.query(
     `${cte} ${ARTICLE_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY lower(a.nom) LIMIT 2000`,
     params
@@ -291,6 +291,9 @@ router.get('/a-commander', user, wrap(async (_req, res) => {
   const { rows } = await pool.query(
     `${ARTICLE_SELECT} WHERE a.actif AND a.seuil_alerte IS NOT NULL AND COALESCE(t.total, 0) <= a.seuil_alerte
       ORDER BY lower(COALESCE(f.nom, '~')), lower(a.nom)`);
+  // Stock bas mais une commande est en route : pas à recommander, à surveiller.
+  const attente = rows.filter((a) => !a.a_commander).map((a) => ({ code: a.code, nom: a.nom, unite: a.unite, total: a.total, en_commande: a.en_commande, fournisseur: a.fournisseur_nom }));
+  rows.splice(0, rows.length, ...rows.filter((a) => a.a_commander));
   const groups = new Map();
   for (const a of rows) {
     const key = a.fournisseur_id || 0;
@@ -300,11 +303,11 @@ router.get('/a-commander', user, wrap(async (_req, res) => {
       quantite_commande: a.quantite_commande, ref_fournisseur: a.ref_fournisseur,
     });
   }
-  res.json({ total: rows.length, groupes: [...groups.values()] });
+  res.json({ total: rows.length, groupes: [...groups.values()], deja_commandes: attente });
 }));
 
 // ── Étiquettes et QR ─────────────────────────────────────
-const CODE_RE = /^[CE]\d{5,}$/;
+const CODE_RE = /^[CEV]\d{5,}$/;
 
 router.get('/etiquettes/formats', user, (_req, res) =>
   res.json(Object.entries(FORMATS).map(([key, f]) => ({ key, nom: f.nom, par_page: f.cols * f.rows }))));
@@ -321,7 +324,8 @@ router.get('/etiquettes.pdf', manager, wrap(async (req, res) => {
   if (!Number.isInteger(depart) || depart < 1 || depart > perPage(fmt)) throw new HttpError(400, `Case de départ : de 1 à ${perPage(fmt)}.`);
   const { rows } = await pool.query(
     `SELECT code, nom, unite FROM articles WHERE code = ANY($1)
-     UNION ALL SELECT code, nom, NULL FROM emplacements WHERE code = ANY($1)`, [codes]);
+     UNION ALL SELECT code, nom, NULL FROM emplacements WHERE code = ANY($1)
+     UNION ALL SELECT code, plaque || COALESCE(' · ' || modele, ''), NULL FROM vehicules WHERE code = ANY($1)`, [codes]);
   const byCode = Object.fromEntries(rows.map((r) => [r.code, r]));
   const items = codes.map((c) => byCode[c]).filter(Boolean);
   if (!items.length) throw new HttpError(404, 'Aucun code trouvé.');

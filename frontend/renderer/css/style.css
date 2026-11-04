@@ -205,3 +205,13 @@ table.grid { border-collapse: collapse; width: 100%; }
 .shell.nav-collapsed .nav-label, .shell.nav-collapsed .nav-section { display: none; }
 .shell.nav-collapsed .nav-item { justify-content: center; padding: 9px 0; margin-bottom: 6px; }
 .shell.nav-collapsed .nav-icon { width: 24px; height: 24px; font-size: 16px; }
+
+/* Rappels du parc de véhicules */
+.nav-badge { float: right; min-width: 18px; padding: 0 6px; border-radius: 99px; background: var(--warning); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.nav-badge.late { background: var(--danger); }
+.banner { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 10px; margin: 12px 0 4px; border: 1px solid var(--border); }
+.banner-late { border-color: var(--danger); background: rgba(192, 54, 44, .08); }
+.banner-soon { border-color: var(--warning); background: rgba(226, 160, 63, .1); }
+.banner ul { margin: 6px 0 0 18px; padding: 0; font-size: 13px; }
+.late-text { color: var(--danger); font-weight: 600; }
+.soon-text { color: var(--warning); font-weight: 600; }

@@ -109,7 +109,7 @@
   // ── Tabs ───────────────────────────────────────────────
   let toOrderCount = 0;
   function renderTabs() {
-    const tabs = [['articles', 'Articles'], ['commander', 'À commander'], ['mouvements', 'Mouvements'], ['emplacements', 'Emplacements'], ['fournisseurs', 'Fournisseurs']];
+    const tabs = [['articles', 'Articles'], ['commander', 'À commander'], ['commandes', 'Commandes'], ['mouvements', 'Mouvements'], ['emplacements', 'Emplacements'], ['fournisseurs', 'Fournisseurs']];
     tabsEl.innerHTML = tabs.map(([k, n]) =>
       `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${n}${k === 'commander' && toOrderCount ? `<span class="badge warn">${toOrderCount}</span>` : ''}</button>`).join('');
   }
@@ -118,12 +118,19 @@
     if (b) { tab = b.dataset.tab; show(); }
   });
 
-  async function show() {
+  // Refreshes run one after the other, each on the tab chosen at that moment: a slow answer for the
+  // previous tab can never overwrite the one just opened.
+  let chain = Promise.resolve();
+  function show() {
     renderTabs();
-    view.onclick = null; // each tab sets its own click handling
-    try {
-      await ({ articles, commander, mouvements, emplacements: emplacementsTab, fournisseurs: fournisseursTab }[tab])();
-    } catch (e) { view.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    chain = chain.then(async () => {
+      renderTabs();
+      view.onclick = null; // each tab sets its own click handling
+      try {
+        await ({ articles, commander, commandes: commandesTab, mouvements, emplacements: emplacementsTab, fournisseurs: fournisseursTab }[tab])();
+      } catch (e) { view.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    });
+    return chain;
   }
 
   // ── Articles ───────────────────────────────────────────
@@ -167,7 +174,7 @@
         <td>${L.thumb(a)}</td><td>${esc(a.code)}</td><td><b>${esc(a.nom)}</b>${a.ref_fournisseur ? `<div class="muted small">réf. ${esc(a.ref_fournisseur)}</div>` : ''}</td>
         <td class="num"><b>${num(a.total)}</b> ${esc(a.unite)}</td><td class="num">${a.seuil_alerte === null ? '' : num(a.seuil_alerte)}</td>
         <td class="small">${esc(a.emplacement_defaut_chemin || '')}</td><td class="small">${esc(a.fournisseur_nom || '')}</td>
-        <td>${a.a_commander ? '<span class="badge warn">à commander</span>' : ''}${a.actif ? '' : '<span class="badge off">désactivé</span>'}</td></tr>`).join('')}
+        <td>${a.a_commander ? '<span class="badge warn">à commander</span>' : a.en_commande > 0 ? `<span class="badge info">${num(a.en_commande)} attendus</span>` : ''}${a.actif ? '' : '<span class="badge off">désactivé</span>'}</td></tr>`).join('')}
       </tbody></table>` : '<div class="empty">Aucun article.</div>';
     list.onclick = (e) => {
       const cb = e.target.closest('.sel');
@@ -211,6 +218,7 @@
           <div style="margin-top:6px"><b style="font-size:24px">${num(d.total)}</b> ${esc(a.unite)} au total
             ${a.seuil_alerte !== null ? `<span class="muted small"> · seuil d’alerte ${num(a.seuil_alerte)}</span>` : ''}
             ${a.a_commander ? '<span class="badge warn">à commander</span>' : ''}${a.actif ? '' : '<span class="badge off">désactivé</span>'}</div>
+          <div id="cmdinfo" class="small" style="margin-top:6px"></div>
         </div>
         <img class="qr" src="/api/qr/${esc(a.code)}.png" alt="QR ${esc(a.code)}">
         <button class="btn small" id="x" aria-label="Fermer">✕</button>
@@ -228,6 +236,13 @@
       </div><div id="mvform"></div>` : (isManager() ? '<div class="sect row"><button class="btn" id="edit">Modifier / réactiver</button></div>' : '')}
       <div class="sect"><h3>Journal (50 derniers mouvements)</h3>${journalTable(d.mouvements, { corrections: isManager(), unite: a.unite })}</div>
       <div class="sect"><h3>Historique de la fiche</h3><div id="hist" class="muted small">Chargement…</div></div>`);
+    api('GET', '/commandes/en-attente/' + a.code).then((rows) => {
+      const el = m.querySelector('#cmdinfo');
+      if (el && rows.length) {
+        el.innerHTML = rows.map((r) => `<a href="#" data-cmd="${esc(r.code)}"><span class="badge info">${num(r.quantite_commandee - r.quantite_recue)} ${esc(a.unite)} attendus</span> ${esc(r.code)} chez ${esc(r.fournisseur_nom)}${r.date_attendue ? ', prévus le ' + esc(dayFr(r.date_attendue)) : ''}</a>`).join('<br>');
+        el.onclick = (ev) => { const l = ev.target.closest('[data-cmd]'); if (l) { ev.preventDefault(); commandeModal(l.dataset.cmd); } };
+      }
+    }).catch(() => {});
     api('GET', '/historique/article/' + a.id).then((rows) => {
       const FIELDS = { nom: 'Nom', description: 'Description', unite: 'Unité', ref_fournisseur: 'Référence', fournisseur_id: 'Fournisseur', seuil_alerte: 'Seuil d’alerte', quantite_commande: 'Qté à commander', emplacement_defaut_id: 'Emplacement habituel', actif: 'Actif', photo: 'Photo' };
       const el = m.querySelector('#hist');
@@ -431,13 +446,200 @@
     const r = await api('GET', '/a-commander');
     toOrderCount = r.total;
     renderTabs();
-    view.innerHTML = r.groupes.length ? r.groupes.map((g) => `
+    const attente = r.deja_commandes?.length ? `<div class="panel" style="margin-bottom:12px"><div style="padding:10px 12px;border-bottom:1px solid var(--border)"><b>Déjà commandé, en attente de livraison</b> <span class="muted small">${r.deja_commandes.length} article(s) : stock bas mais une commande est en route</span></div>
+      <table><tbody>${r.deja_commandes.map((a) => `<tr class="click" data-code="${esc(a.code)}"><td>${esc(a.code)}</td><td><b>${esc(a.nom)}</b></td><td class="num">${num(a.total)} ${esc(a.unite)} en stock</td><td class="num"><span class="badge info">${num(a.en_commande)} ${esc(a.unite)} attendus</span></td></tr>`).join('')}</tbody></table></div>` : '';
+    const bar = isManager() && r.groupes.length ? '<div class="toolbar"><button class="btn primary" id="mk">Créer les bons de commande</button><span class="muted small">Un brouillon par fournisseur, avec les quantités habituelles ; vous validez ensuite.</span></div>' : '';
+    view.innerHTML = bar + (r.groupes.length ? r.groupes.map((g) => `
       <div class="panel" style="margin-bottom:12px"><div style="padding:10px 12px;border-bottom:1px solid var(--border)"><b>${esc(g.fournisseur)}</b> <span class="muted small">${g.articles.length} article(s)</span></div>
       <table><thead><tr><th>Code</th><th>Article</th><th>Réf.</th><th class="num">En stock</th><th class="num">Seuil</th><th class="num">Quantité habituelle</th></tr></thead><tbody>
       ${g.articles.map((a) => `<tr class="click" data-code="${esc(a.code)}"><td>${esc(a.code)}</td><td><b>${esc(a.nom)}</b></td><td>${esc(a.ref_fournisseur || '')}</td>
         <td class="num">${num(a.total)} ${esc(a.unite)}</td><td class="num">${num(a.seuil_alerte)}</td><td class="num">${a.quantite_commande === null ? '' : num(a.quantite_commande) + ' ' + esc(a.unite)}</td></tr>`).join('')}
-      </tbody></table></div>`).join('') : '<div class="panel empty">Rien à commander : tous les articles sont au-dessus de leur seuil.</div>';
+      </tbody></table></div>`).join('') : '<div class="panel empty">Rien à commander : tous les articles sont au-dessus de leur seuil ou déjà commandés.</div>') + attente;
+    view.querySelector('#mk')?.addEventListener('click', generateOrders);
     view.onclick = (e) => { const tr = e.target.closest('tr[data-code]'); if (tr) fiche(tr.dataset.code); };
+  }
+
+  // ── Commandes fournisseurs ─────────────────────────────
+  const STAT = { brouillon: ['Brouillon', 'off'], envoyee: ['Envoyée', 'info'], partielle: ['Reçue en partie', 'warn'], recue: ['Reçue', 'ok'], annulee: ['Annulée', 'off'] };
+  const statBadge = (s) => `<span class="badge ${STAT[s][1]}">${STAT[s][0]}</span>`;
+  const dayFr = (d) => (d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR') : '');
+  let cmdFilter = 'ouvertes';
+
+  function confirmBox(title, text, okLabel = 'Confirmer') {
+    return new Promise((resolve) => {
+      const { box, done } = layer(`<h2>${esc(title)}</h2><p>${esc(text)}</p>
+        <div class="row"><button class="btn primary" id="ok">${esc(okLabel)}</button><button class="btn" id="no">Annuler</button></div>`);
+      box.querySelector('#ok').onclick = () => { done(); resolve(true); };
+      box.querySelector('#no').onclick = () => { done(); resolve(false); };
+    });
+  }
+
+  async function commandesTab() {
+    await loadRefs();
+    view.innerHTML = `<div class="toolbar">
+        <select id="cs">${[['ouvertes', 'Commandes en cours'], ['', 'Toutes'], ['brouillon', 'Brouillons'], ['envoyee', 'Envoyées'], ['partielle', 'Reçues en partie'], ['recue', 'Reçues'], ['annulee', 'Annulées']]
+          .map(([v, n]) => `<option value="${v}" ${v === cmdFilter ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <span class="grow"></span>
+        ${isManager() ? '<button class="btn" id="gen">Créer les bons depuis « À commander »</button><button class="btn primary" id="new">Nouvelle commande</button>' : ''}
+      </div><div class="panel" id="clist"></div>`;
+    const load = async () => {
+      const rows = await api('GET', '/commandes?statut=' + encodeURIComponent(cmdFilter));
+      view.querySelector('#clist').innerHTML = rows.length ? `<table><thead><tr><th>Commande</th><th>Fournisseur</th><th>État</th><th class="num">Articles</th><th class="num">Reçu</th><th>Envoyée</th><th>Attendue</th></tr></thead><tbody>
+        ${rows.map((c) => `<tr class="click" data-cmd="${esc(c.code)}"><td><b>${esc(c.code)}</b>${c.reference ? `<div class="muted small">réf. ${esc(c.reference)}</div>` : ''}</td><td>${esc(c.fournisseur_nom)}</td><td>${statBadge(c.statut)}</td>
+          <td class="num">${c.nb_lignes}</td><td class="num">${num(c.total_recu)} / ${num(c.total_commande)}</td><td class="small">${c.date_envoi ? esc(date(c.date_envoi)) : ''}</td><td class="small">${esc(dayFr(c.date_attendue))}</td></tr>`).join('')}</tbody></table>`
+        : '<div class="empty">Aucune commande. Elles se créent depuis « À commander » ou avec « Nouvelle commande ».</div>';
+    };
+    view.querySelector('#cs').onchange = (e) => { cmdFilter = e.target.value; load(); };
+    view.onclick = (e) => { const tr = e.target.closest('tr[data-cmd]'); if (tr) commandeModal(tr.dataset.cmd); };
+    view.querySelector('#gen')?.addEventListener('click', generateOrders);
+    view.querySelector('#new')?.addEventListener('click', newOrderDialog);
+    await load();
+  }
+
+  async function generateOrders() {
+    try {
+      const r = await api('POST', '/commandes/generer', {});
+      if (r.sans_fournisseur.length) {
+        const { box, done } = layer(`<h2>${r.ajoutes ? `${r.ajoutes} article(s) ajouté(s)` : 'Rien à ajouter'}</h2>
+          ${r.commandes.length ? `<p>Bons : <b>${esc(r.commandes.join(', '))}</b>.</p>` : ''}
+          <p class="err">Ces articles n’ont pas de fournisseur, donc aucun bon n’a pu être fait pour eux :</p>
+          <p class="small">${r.sans_fournisseur.map((a) => `${esc(a.code)} ${esc(a.nom)}`).join('<br>')}</p>
+          <p class="muted small">Ouvrez l’article, « Modifier », choisissez son fournisseur.</p><div class="row"><button class="btn primary" id="ok">OK</button></div>`);
+        box.querySelector('#ok').onclick = done;
+      } else toast(r.ajoutes ? `${r.ajoutes} article(s) ajouté(s) dans ${r.commandes.join(', ')}` : 'Rien de nouveau à commander', 4000);
+      tab = 'commandes';
+      cmdFilter = 'brouillon';
+      show();
+    } catch (e) { fail(e); }
+  }
+
+  function newOrderDialog() {
+    const m = openModal(`<h2>Nouvelle commande</h2>
+      <label class="f">Fournisseur<select id="nf">${fourOptions(null, { create: true }).replace('— aucun —', '— choisir —')}</select></label>
+      <p class="err" id="err"></p><div class="row"><button class="btn primary" id="ok">Créer le brouillon</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
+    attachCreate(m.querySelector('#nf'), 'fournisseur');
+    m.querySelector('#no').onclick = closeModal;
+    m.querySelector('#ok').onclick = async () => {
+      try {
+        const r = await api('POST', '/commandes', { fournisseur_id: m.querySelector('#nf').value });
+        commandeModal(r.commande.code);
+        if (tab === 'commandes') commandesTab();
+      } catch (e) { m.querySelector('#err').textContent = e.message; }
+    };
+  }
+
+  async function commandeModal(code) {
+    const d = await api('GET', '/commandes/' + code).catch((e) => fail(e));
+    if (!d) return;
+    const { commande: c, lignes, receptions } = d;
+    const open = ['brouillon', 'envoyee', 'partielle'].includes(c.statut);
+    const draft = c.statut === 'brouillon';
+    const waiting = ['envoyee', 'partielle'].includes(c.statut);
+    const mgr = isManager();
+    const reload = () => commandeModal(code);
+    const m = openModal(`
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start">
+        <div><h2>${esc(c.code)} · ${esc(c.fournisseur_nom)}</h2>
+          <div class="muted small">${statBadge(c.statut)} créée par ${esc(c.created_by_nom || '')} le ${esc(date(c.created_at))}${c.date_envoi ? ` · envoyée le ${esc(date(c.date_envoi))} par ${esc(c.envoyee_par_nom || '')}` : ''}${c.updated_by_nom ? ` · dernière modification : ${esc(c.updated_by_nom)}` : ''}</div></div>
+        <button class="btn small" id="x" aria-label="Fermer">✕</button></div>
+      ${mgr && open ? `<div class="cols"><label class="f">Référence chez le fournisseur<input id="cref" value="${esc(c.reference || '')}"></label>
+          <label class="f">Livraison attendue le<input type="date" id="cdate" value="${esc(String(c.date_attendue || '').slice(0, 10))}"></label></div>
+        <label class="f">Remarque (apparaît sur le bon)<input id="ccom" value="${esc(c.commentaire || '')}"></label>
+        <div class="row"><button class="btn small" id="chead">Enregistrer ces informations</button></div>`
+        : `<p class="muted small">${c.reference ? 'Réf. ' + esc(c.reference) + ' · ' : ''}${c.date_attendue ? 'attendue le ' + esc(dayFr(c.date_attendue)) + ' · ' : ''}${esc(c.commentaire || '')}</p>`}
+      <div class="sect"><h3>Articles</h3>
+        ${lignes.length ? `<table><thead><tr><th>Article</th><th class="num">Commandé</th><th class="num">Reçu</th><th class="num">Reste</th><th></th></tr></thead><tbody>
+          ${lignes.map((l) => `<tr><td><b>${esc(l.nom)}</b><div class="muted small">${esc(l.code)}${l.ref_fournisseur ? ' · réf. ' + esc(l.ref_fournisseur) : ''}</div></td>
+            <td class="num">${draft && mgr ? `<input class="qline" data-l="${l.id}" type="text" inputmode="decimal" value="${num(l.quantite_commandee).replace(/\s| /g, '')}" style="width:80px;text-align:right"> ${esc(l.unite)}` : `${num(l.quantite_commandee)} ${esc(l.unite)}`}</td>
+            <td class="num">${num(l.quantite_recue)}</td><td class="num"><b>${num(Math.max(0, l.quantite_commandee - l.quantite_recue))}</b></td>
+            <td>${draft && mgr ? `<button class="btn small" data-del="${l.id}">Retirer</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Aucun article. Ajoutez-en ci-dessous.</p>'}
+        ${draft && mgr ? `<div class="row" style="margin-top:8px"><select id="aadd" style="max-width:340px"><option value="">— ajouter un article —</option></select>
+          <input id="aq" type="text" inputmode="decimal" value="1" style="width:70px"><button class="btn small" id="aok">Ajouter</button></div>` : ''}
+      </div>
+      <p class="err" id="err"></p>
+      <div id="recv"></div>
+      <div class="sect row">
+        ${waiting ? '<button class="btn ok" id="rec">Réceptionner</button>' : ''}
+        ${draft && mgr ? '<button class="btn primary" id="send">Marquer comme envoyée…</button>' : ''}
+        ${mgr ? '<button class="btn" id="pdf">Bon de commande (PDF)</button>' : ''}
+        <span class="grow"></span>
+        ${mgr && c.statut === 'partielle' ? '<button class="btn" id="close">Clore (solde annulé)…</button>' : ''}
+        ${mgr && (draft || c.statut === 'envoyee') ? '<button class="btn" id="cancel">Annuler la commande…</button>' : ''}
+      </div>
+      ${receptions.length ? `<div class="sect"><h3>Réceptions</h3><table><tbody>${receptions.map((r) => `<tr><td class="small">${esc(date(r.created_at))}</td><td class="small">${esc(r.created_by_nom)}</td>
+        <td>${esc(r.nom)}</td><td class="num"><b>${num(r.quantite)}</b> ${esc(r.unite)}</td><td class="small">${esc(r.dest_chemin || '')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <div class="sect"><h3>Historique</h3><div id="chist" class="muted small">Chargement…</div></div>`);
+    const err = m.querySelector('#err');
+    const run = async (fn) => { err.textContent = ''; try { await fn(); } catch (e) { err.textContent = e.message; if (e.status === 409) toast('Mise à jour : la commande a changé, elle est rechargée.', 4000), setTimeout(reload, 1200); } };
+    m.querySelector('#x').onclick = () => { closeModal(); if (tab === 'commandes') commandesTab(); else if (tab === 'commander') commander(); };
+    api('GET', `/commandes/${code}/historique`).then((rows) => {
+      const el = m.querySelector('#chist');
+      if (!el) return;
+      const ACT = { creation: 'Créée', modification: 'Modifiée', envoi: 'Marquée envoyée', annulation: 'Annulée', cloture: 'Clôturée' };
+      el.innerHTML = rows.length ? `<table><tbody>${rows.map((h) => `<tr><td class="small">${esc(date(h.created_at))}</td><td class="small">${esc(h.user_nom || '')}</td><td class="small">${esc(ACT[h.action] || h.action)}${Object.entries(h.changements || {}).map(([k, v]) => ` — ${esc(k === 'lignes' ? '' : k + ' : ')}${esc(v.de ?? '')}${v.de !== null && v.vers !== null ? ' → ' : ''}${esc(v.vers ?? '')}`).join('')}</td></tr>`).join('')}</tbody></table>` : '';
+    }).catch(() => {});
+
+    m.querySelector('#chead')?.addEventListener('click', () => run(async () => {
+      await api('PATCH', '/commandes/' + c.id, { reference: m.querySelector('#cref').value, date_attendue: m.querySelector('#cdate').value, commentaire: m.querySelector('#ccom').value, version: c.version });
+      toast('Enregistré'); reload();
+    }));
+    m.querySelectorAll('.qline').forEach((i) => i.addEventListener('change', () => run(async () => {
+      await api('PATCH', `/commandes/${c.id}/lignes/${i.dataset.l}`, { quantite: i.value, version: c.version }); reload();
+    })));
+    m.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => run(async () => {
+      await api('DELETE', `/commandes/${c.id}/lignes/${b.dataset.del}?version=${c.version}`); reload();
+    })));
+    if (draft && mgr) {
+      api('GET', '/articles').then((all) => {
+        const used = new Set(lignes.map((l) => l.article_id));
+        const sel = m.querySelector('#aadd');
+        if (!sel) return;
+        const mine = all.filter((a) => !used.has(a.id) && a.fournisseur_id === c.fournisseur_id);
+        const others = all.filter((a) => !used.has(a.id) && a.fournisseur_id !== c.fournisseur_id);
+        const opt = (a) => `<option value="${a.id}" data-q="${a.quantite_commande ?? ''}">${esc(a.nom)} (${esc(a.code)})</option>`;
+        sel.insertAdjacentHTML('beforeend', (mine.length ? `<optgroup label="Chez ${esc(c.fournisseur_nom)}">${mine.map(opt).join('')}</optgroup>` : '') + (others.length ? `<optgroup label="Autres articles">${others.map(opt).join('')}</optgroup>` : ''));
+        sel.onchange = () => { const q = sel.selectedOptions[0]?.dataset.q; if (q) m.querySelector('#aq').value = String(q).replace('.', ','); };
+      }).catch(() => {});
+      m.querySelector('#aok').onclick = () => run(async () => {
+        const id = m.querySelector('#aadd').value;
+        if (!id) throw new Error('Choisissez un article.');
+        await api('POST', `/commandes/${c.id}/lignes`, { article_id: id, quantite: m.querySelector('#aq').value, version: c.version }); reload();
+      });
+    }
+    m.querySelector('#pdf')?.addEventListener('click', () => run(() => download(`/commandes/${c.code}/bon.pdf`, `${c.code}.pdf`)));
+    m.querySelector('#send')?.addEventListener('click', () => run(async () => {
+      if (!lignes.length) throw new Error('La commande est vide.');
+      if (!(await confirmBox('Marquer comme envoyée', `Confirmez que vous avez transmis ce bon de commande à ${c.fournisseur_nom}. Les quantités seront alors comptées comme « attendues » : l’article ne sera plus proposé dans « À commander ».`, 'Oui, elle est envoyée'))) return;
+      await api('POST', `/commandes/${c.id}/envoyer`, { version: c.version }); toast('Commande marquée envoyée'); reload();
+    }));
+    m.querySelector('#cancel')?.addEventListener('click', () => run(async () => {
+      if (!(await confirmBox('Annuler la commande', `Annuler ${c.code} ? Les articles pourront de nouveau apparaître dans « À commander ».`, 'Annuler la commande'))) return;
+      await api('POST', `/commandes/${c.id}/annuler`, { version: c.version }); reload();
+    }));
+    m.querySelector('#close')?.addEventListener('click', () => run(async () => {
+      if (!(await confirmBox('Clore la commande', 'Le reste ne viendra pas : la commande est soldée avec ce qui est déjà reçu.', 'Clore'))) return;
+      await api('POST', `/commandes/${c.id}/clore`, { version: c.version }); reload();
+    }));
+    m.querySelector('#rec')?.addEventListener('click', () => {
+      const todo = lignes.filter((l) => l.quantite_commandee - l.quantite_recue > 0);
+      const ids = Object.fromEntries(todo.map((l) => [l.id, L.uuid()])); // kept if the form is resent
+      m.querySelector('#recv').innerHTML = `<div class="panel" style="padding:12px;margin-top:10px"><h3 style="margin-bottom:8px">Réception : ce qui est arrivé</h3>
+        <table><thead><tr><th>Article</th><th class="num">Reste</th><th>Reçu</th><th>Rangé dans</th></tr></thead><tbody>
+        ${todo.map((l) => `<tr><td><b>${esc(l.nom)}</b></td><td class="num">${num(l.quantite_commandee - l.quantite_recue)} ${esc(l.unite)}</td>
+          <td><input class="rq" data-l="${l.id}" type="text" inputmode="decimal" value="${num(l.quantite_commandee - l.quantite_recue).replace(/\s| /g, '')}" style="width:80px;text-align:right"></td>
+          <td><select class="rd" data-l="${l.id}">${empOptions(l.emplacement_defaut_id, { create: true })}</select></td></tr>`).join('')}</tbody></table>
+        <p class="muted small">Mettez 0 pour un article qui n’est pas arrivé. Le reste restera « attendu ».</p>
+        <div class="row"><button class="btn ok" id="rok">Valider la réception</button><button class="btn" id="rno">Annuler</button></div></div>`;
+      m.querySelectorAll('.rd').forEach((s) => attachCreate(s, 'emplacement'));
+      m.querySelector('#rno').onclick = () => { m.querySelector('#recv').innerHTML = ''; };
+      m.querySelector('#rok').onclick = (ev) => run(async () => {
+        ev.target.disabled = true;
+        const body = { lignes: todo.map((l) => ({ ligne_id: l.id, quantite: m.querySelector(`.rq[data-l="${l.id}"]`).value.replace(',', '.'), dest: m.querySelector(`.rd[data-l="${l.id}"]`).value, client_id: ids[l.id] })) };
+        const r = await api('POST', `/commandes/${c.id}/reception`, body);
+        if (r.erreurs.length) { ev.target.disabled = false; throw new Error(r.erreurs.map((x) => x.message).join(' · ')); }
+        toast('Réception enregistrée : le stock est à jour'); reload(); show();
+      }).finally(() => { ev.target.disabled = false; });
+    });
   }
 
   // ── Journal ────────────────────────────────────────────
