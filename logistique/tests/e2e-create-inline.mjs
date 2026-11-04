@@ -2,6 +2,7 @@
 // drop-down lists of the article form (no detour through the other tabs).
 // Manual test against the LOCAL stack: node tests/e2e-create-inline.mjs
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { adminToken, makeUser, LOG, db, uid } from './helpers.js';
 
@@ -64,11 +65,36 @@ try {
   assert.equal(await p.$eval('#ref', (e) => e.value), 'REF-123');
   ok('fournisseur créé depuis la liste avec son lien ; le reste du formulaire est conservé');
 
+  const uName = `bidon ${uid()}`;
+  await p.select('#unite', '__new__');
+  await p.waitForSelector('.overlay[style*="1000"] #n');
+  await p.type('.overlay[style*="1000"] #n', uName);
+  await clickText('.overlay[style*="1000"] button', 'Créer');
+  await p.waitForFunction((n) => !document.querySelector('.overlay[style*="1000"]') && [...document.querySelectorAll('#unite option')].some((o) => o.selected && o.value === n), {}, uName);
+  ok('unité de stockage créée depuis la liste et sélectionnée');
+
+  await (await p.$('#pfile')).uploadFile(path.resolve('public/logo.png'));
+  await p.waitForFunction(() => document.querySelector('#ppre').style.display !== 'none' && document.querySelector('#ppre').src.startsWith('blob:'));
+  ok('photo choisie dans le formulaire : aperçu affiché');
+
   await p.type('#init', '5');
   await clickText('#ok', 'Enregistrer');
-  await p.waitForSelector('#modal-root #n', { timeout: 8000 });
+  await p.waitForSelector('#modal-root #y', { timeout: 8000 });
   ok('article enregistré avec ces choix');
-  await p.click('#modal-root #n');
+  await p.click('#modal-root #y');
+  await p.waitForSelector('#fmt option');
+  const opts = await p.$$eval('#fmt option', (o) => o.map((x) => x.value));
+  assert.deepEqual(opts, ['a4_21', 'a4_8', 'a4_4', 'a4_2', 'a4_1', 'unit']);
+  assert.equal(await p.$eval('#fmt', (e) => e.value), 'a4_8', 'taille moyenne par défaut');
+  await p.select('#fmt', 'unit');
+  assert.equal(await p.$eval('#depart', (e) => e.offsetParent === null), true, 'case de départ masquée pour 1 étiquette par page');
+  ok('boîte étiquettes : 6 tailles, exemplaires, case de départ');
+  await p.keyboard.press('Escape');
+  await clickText('#tabs *', 'Articles');
+  await p.waitForFunction((n) => [...document.querySelectorAll('#alist tr')].some((r) => r.innerText.includes(n) && r.querySelector('img.thumb')), {}, nom);
+  await p.evaluate((n) => [...document.querySelectorAll('#alist tr')].find((r) => r.innerText.includes(n)).scrollIntoView(), nom);
+  await p.waitForFunction((n) => (([...document.querySelectorAll('#alist tr')].find((r) => r.innerText.includes(n)) || {}).querySelector?.('img.thumb') || {}).naturalWidth > 0, { timeout: 8000 }, nom);
+  ok('liste des articles : vignette de la photo');
 
   await clickText('#tabs *', 'Fournisseurs');
   await p.waitForSelector('table a', { timeout: 8000 });

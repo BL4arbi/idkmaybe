@@ -95,6 +95,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sect { margin-top: 16px; }
 .sect h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
 .photo { width: 120px; height: 120px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); background: var(--neutral-bg); }
+.thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); background: var(--neutral-bg); flex: none; display: block; }
+.thumb.none { display: flex; align-items: center; justify-content: center; font-weight: 700; color: var(--muted); font-size: 18px; }
+.thumb.lg { width: 64px; height: 64px; border-radius: 12px; font-size: 26px; }
 .qr { width: 96px; height: 96px; image-rendering: pixelated; background: #fff; border-radius: 6px; border: 1px solid var(--border); }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text-h); color: var(--bg); padding: 10px 18px; border-radius: 8px; z-index: 30; box-shadow: var(--shadow); }
 .tree-indent { display: inline-block; }
@@ -108,7 +111,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .card .t { color: var(--text-h); font-weight: 600; font-size: 16px; }
 .card .q { font-size: 18px; font-weight: 700; color: var(--text-h); white-space: nowrap; }
 .hero { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
-.hero .photo { width: 96px; height: 96px; flex: none; }
+.hero .photo { width: 132px; height: 132px; flex: none; border-radius: 14px; }
+.hero .photo-none { width: 132px; height: 132px; flex: none; border-radius: 14px; background: var(--neutral-bg); border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; text-align: center; font-size: 13px; color: var(--muted); padding: 8px; }
 .stockbox { display: flex; gap: 10px; margin: 12px 0; }
 .stockbox > div { flex: 1; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; text-align: center; }
 .stockbox b { display: block; font-size: 30px; line-height: 1.1; color: var(--text-h); }

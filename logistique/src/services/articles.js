@@ -20,11 +20,24 @@ export const ARTICLE_SELECT = `
     LEFT JOIN emplacements_chemin ec ON ec.id = a.emplacement_defaut_id
     LEFT JOIN (SELECT article_id, SUM(quantite) AS total FROM stock_actuel GROUP BY article_id) t ON t.article_id = a.id`;
 
+// Finds the unit (any case) or adds it to the shared list; returns the name as stored.
+export async function ensureUnite(nom, user) {
+  const name = clean(nom) || 'pièce';
+  if (name.length > 30) throw new HttpError(400, 'Unité trop longue (30 caractères maximum).');
+  const found = await pool.query('SELECT nom FROM unites WHERE lower(nom) = lower($1)', [name]);
+  if (found.rows[0]) return found.rows[0].nom;
+  const { rows } = await pool.query(
+    `INSERT INTO unites (nom, created_by_nom) VALUES ($1, $2)
+     ON CONFLICT (lower(nom)) DO UPDATE SET nom = unites.nom RETURNING nom`, [name, user?.nom || null]);
+  return rows[0].nom;
+}
+
 export async function createArticle(data, user, source = 'hub') {
   const nom = clean(data.nom);
   if (!nom) throw new HttpError(400, 'Le nom est obligatoire.');
   const initial = data.quantite_initiale === undefined || data.quantite_initiale === '' || data.quantite_initiale === null
     ? 0 : toQuantity(data.quantite_initiale, { allowZero: true });
+  const unite = await ensureUnite(data.unite, user);
   const emplacement = data.emplacement_defaut_id ? Number(data.emplacement_defaut_id) : null;
   if (initial > 0 && !emplacement) throw new HttpError(400, 'Choisissez l’emplacement pour le stock de départ.');
 
@@ -33,7 +46,7 @@ export async function createArticle(data, user, source = 'hub') {
                            quantite_commande, emplacement_defaut_id, created_by_id, created_by_nom)
      VALUES ('C' || lpad(nextval('seq_article')::text, 5, '0'), 'consommable', $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
      RETURNING id, code`,
-    [nom, clean(data.description), clean(data.unite) || 'pièce', clean(data.ref_fournisseur),
+    [nom, clean(data.description), unite, clean(data.ref_fournisseur),
       data.fournisseur_id ? Number(data.fournisseur_id) : null,
       optNumber(data.seuil_alerte, 'Seuil d’alerte'), optNumber(data.quantite_commande, 'Quantité à commander'),
       emplacement, user.id, user.nom]

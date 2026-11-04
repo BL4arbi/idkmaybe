@@ -73,5 +73,22 @@ const L = (() => {
   }
   applyTheme();
 
-  return { esc, uuid, num, date, api, download, toast, toggleTheme, ApiError };
+  // Phone photos are several MB: shrink to 1280 px (JPEG) before sending.
+  async function shrink(file) {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Choisissez une image JPEG, PNG ou WebP.');
+    const bmp = await createImageBitmap(file);
+    const ratio = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * ratio);
+    c.height = Math.round(bmp.height * ratio);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Image illisible'))), 'image/jpeg', 0.85));
+  }
+
+  // Small picture of an article (or a letter tile when there is no photo yet).
+  const thumb = (a, cls = '') => a.photo
+    ? `<img class="thumb ${cls}" loading="lazy" src="/api/articles/${esc(a.code)}/photo?v=${encodeURIComponent(a.photo)}" alt="">`
+    : `<div class="thumb none ${cls}" aria-hidden="true">${esc((a.nom || '?').trim().charAt(0).toUpperCase())}</div>`;
+
+  return { esc, uuid, num, date, api, download, toast, toggleTheme, ApiError, shrink, thumb };
 })();

@@ -77,6 +77,18 @@ ALTER TABLE articles ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
 ALTER TABLE articles ADD COLUMN IF NOT EXISTS updated_by_id INT;
 ALTER TABLE articles ADD COLUMN IF NOT EXISTS updated_by_nom TEXT;
 
+-- Unités de stockage (pièce, lot, carton…) : liste commune, enrichie par les gestionnaires.
+CREATE TABLE IF NOT EXISTS unites (
+  id             SERIAL PRIMARY KEY,
+  nom            TEXT NOT NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_by_nom TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS unites_nom_uq ON unites (lower(nom));
+INSERT INTO unites (nom) VALUES ('pièce'), ('lot'), ('boîte'), ('carton'), ('paquet'), ('sachet'), ('palette'),
+  ('rouleau'), ('bobine'), ('paire'), ('jeu'), ('kit'), ('m'), ('L'), ('kg') ON CONFLICT DO NOTHING;
+INSERT INTO unites (nom) SELECT DISTINCT unite FROM articles ON CONFLICT DO NOTHING;
+
 -- Journal : on ne modifie ni ne supprime jamais une ligne. Une erreur se
 -- corrige par un mouvement 'correction' (inverse du mouvement visé).
 CREATE TABLE IF NOT EXISTS mouvements (

@@ -22,6 +22,7 @@
 
   const articleCard = (a) => `
     <a class="card row" href="/m/article/${esc(a.code)}" style="flex-wrap:nowrap">
+      ${L.thumb(a, 'lg')}
       <div class="grow" style="min-width:0">
         <div class="t">${esc(a.nom)}</div>
         <div class="muted small">${esc(a.code)}${a.emplacement_defaut_chemin ? ' · ' + esc(a.emplacement_defaut_chemin) : ''}</div>
@@ -79,7 +80,8 @@
     const render = () => {
       app.innerHTML = `${top(a.code)}
         <div class="hero">
-          ${a.photo ? `<img class="photo" src="/api/articles/${esc(a.code)}/photo" alt="">` : ''}
+          ${a.photo ? `<img class="photo" src="/api/articles/${esc(a.code)}/photo?v=${encodeURIComponent(a.photo)}" alt="${esc(a.nom)}">`
+            : `<label class="photo-none" ${isManager ? '' : 'style="pointer-events:none"'}>${isManager ? '📷 Ajouter une photo<input type="file" accept="image/*" capture="environment" id="pic" hidden>' : 'Pas de photo'}</label>`}
           <div class="grow" style="min-width:0">
             <h1 style="font-size:22px">${esc(a.nom)}</h1>
             <div class="muted small">${esc(a.code)}${a.ref_fournisseur ? ' · réf. ' + esc(a.ref_fournisseur) : ''}</div>
@@ -88,6 +90,7 @@
           </div>
         </div>
         ${a.description ? `<p class="muted">${esc(a.description)}</p>` : ''}
+        ${isManager && a.photo ? '<label class="muted small" style="display:inline-block;margin-bottom:8px;text-decoration:underline">📷 Changer la photo<input type="file" accept="image/*" capture="environment" id="pic" hidden></label>' : ''}
         <label class="f">Emplacement
           <select id="emp">${emps.map((e) => `<option value="${e.id}" ${e.id === emp ? 'selected' : ''}>${esc(e.chemin)}${stockAt(e.id) ? ' — ' + num(stockAt(e.id)) + ' ' + esc(a.unite) : ''}</option>`).join('')}</select>
         </label>
@@ -102,6 +105,17 @@
         ${data.mouvements.length ? `<p class="muted small" style="margin-top:18px">Derniers mouvements</p>` + data.mouvements.slice(0, 5).map((m) =>
           `<div class="small" style="padding:4px 0;border-bottom:1px solid var(--border)">${esc(L.date(m.created_at))} · ${esc(m.created_by_nom)} · <b>${esc(label(m))}</b> ${num(m.quantite)}${m.commentaire ? ' · ' + esc(m.commentaire) : ''}</div>`).join('') : ''}`;
       wireTop();
+      document.getElementById('pic')?.addEventListener('change', async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          const blob = await L.shrink(f);
+          const r = await api('POST', `/articles/${a.id}/photo`, undefined, { raw: blob, headers: { 'Content-Type': blob.type } });
+          a.photo = r.photo;
+          L.toast('Photo enregistrée');
+          render();
+        } catch (er) { L.toast(er.message, 4500); }
+      });
       document.getElementById('emp').addEventListener('change', (e) => { emp = Number(e.target.value); render(); });
       app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => sheet(b.dataset.act)));
     };

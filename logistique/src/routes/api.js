@@ -6,8 +6,8 @@ import { pool } from '../db/pool.js';
 import { requireApp } from '../auth.js';
 import { HttpError, wrap, toQuantity } from '../utils.js';
 import { recordMovement, stockState } from '../services/stock.js';
-import { ARTICLE_SELECT, createArticle, ensureEmplacementPath, ensureFournisseur } from '../services/articles.js';
-import { labelsPdf, qrPng } from '../services/labels.js';
+import { ARTICLE_SELECT, createArticle, ensureEmplacementPath, ensureFournisseur, ensureUnite } from '../services/articles.js';
+import { labelsPdf, qrPng, FORMATS, formatKey, perPage } from '../services/labels.js';
 import { updateRecord, historyOf, logHistory } from '../services/modifs.js';
 
 const router = Router();
@@ -118,6 +118,7 @@ router.patch('/articles/:id', manager, wrap(async (req, res) => {
     if (field in (req.body || {})) changes[field] = fn(req.body[field]);
   }
   if (!Object.keys(changes).length) throw new HttpError(400, 'Rien à modifier.');
+  if ('unite' in changes) changes.unite = await ensureUnite(changes.unite, req.user);
   await updateRecord('article', req.params.id, changes, req.user, { version: req.body.version })
     .catch((err) => { throw err.status === 404 ? new HttpError(404, 'Article introuvable') : err; });
   const { rows } = await pool.query(`${ARTICLE_SELECT} WHERE a.id = $1`, [Number(req.params.id)]);
@@ -215,6 +216,19 @@ router.patch('/emplacements/:id', manager, wrap(async (req, res) => {
   res.json(row);
 }));
 
+router.get('/unites', user, wrap(async (_req, res) => {
+  const { rows } = await pool.query('SELECT id, nom FROM unites ORDER BY lower(nom)');
+  res.json(rows);
+}));
+
+router.post('/unites', manager, wrap(async (req, res) => {
+  const nom = clean(req.body?.nom);
+  if (!nom) throw new HttpError(400, 'Le nom de l’unité est obligatoire.');
+  const stored = await ensureUnite(nom, req.user);
+  const { rows } = await pool.query('SELECT id, nom FROM unites WHERE nom = $1', [stored]);
+  res.status(201).json(rows[0]);
+}));
+
 router.get('/fournisseurs', user, wrap(async (_req, res) => {
   const { rows } = await pool.query('SELECT * FROM fournisseurs ORDER BY lower(nom)');
   res.json(rows);
@@ -292,10 +306,19 @@ router.get('/a-commander', user, wrap(async (_req, res) => {
 // ── Étiquettes et QR ─────────────────────────────────────
 const CODE_RE = /^[CE]\d{5,}$/;
 
+router.get('/etiquettes/formats', user, (_req, res) =>
+  res.json(Object.entries(FORMATS).map(([key, f]) => ({ key, nom: f.nom, par_page: f.cols * f.rows }))));
+
 router.get('/etiquettes.pdf', manager, wrap(async (req, res) => {
   const codes = String(req.query.codes || '').split(',').map((c) => c.trim().toUpperCase()).filter(Boolean);
   if (!codes.length || codes.some((c) => !CODE_RE.test(c))) throw new HttpError(400, 'Codes invalides (ex. C00042,E00007).');
-  if (codes.length > 500) throw new HttpError(400, '500 étiquettes au maximum à la fois.');
+  const copies = req.query.copies === undefined ? 1 : Number(req.query.copies);
+  if (!Number.isInteger(copies) || copies < 1 || copies > 50) throw new HttpError(400, 'Nombre d’exemplaires : de 1 à 50.');
+  if (codes.length * copies > 500) throw new HttpError(400, '500 étiquettes au maximum à la fois.');
+  const fmt = formatKey(req.query.format || 'a4_8');
+  if (!fmt) throw new HttpError(400, 'Format d’étiquette inconnu.');
+  const depart = req.query.depart === undefined ? 1 : Number(req.query.depart);
+  if (!Number.isInteger(depart) || depart < 1 || depart > perPage(fmt)) throw new HttpError(400, `Case de départ : de 1 à ${perPage(fmt)}.`);
   const { rows } = await pool.query(
     `SELECT code, nom, unite FROM articles WHERE code = ANY($1)
      UNION ALL SELECT code, nom, NULL FROM emplacements WHERE code = ANY($1)`, [codes]);
@@ -303,7 +326,10 @@ router.get('/etiquettes.pdf', manager, wrap(async (req, res) => {
   const items = codes.map((c) => byCode[c]).filter(Boolean);
   if (!items.length) throw new HttpError(404, 'Aucun code trouvé.');
   res.type('application/pdf').set('Content-Disposition', 'inline; filename="etiquettes.pdf"');
-  labelsPdf(items, { format: req.query.format === 'unit' ? 'unit' : 'a4' }).pipe(res);
+  const pdf = labelsPdf(items, { format: fmt, copies, depart, traits: req.query.traits === '1' });
+  // A drawing error must never take the server down: cut this download only.
+  pdf.on('error', (err) => { console.error('PDF étiquettes :', err.message); res.destroy(); });
+  pdf.pipe(res);
 }));
 
 router.get('/qr/:code.png', user, wrap(async (req, res) => {

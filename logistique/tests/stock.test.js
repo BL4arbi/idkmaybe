@@ -347,3 +347,45 @@ test('historique des fiches : qui, quand, avant → après (articles, fournisseu
   assert.equal(he[0].changements.nom.vers, 'Rayon A');
   assert.equal((await api('GET', `/historique/article/${a.id}`, { token: outsider.token })).status, 403);
 });
+
+test('unités de stockage : liste commune, création, pas de doublon de casse, import/édition les ajoutent', async () => {
+  const base = (await api('GET', '/unites', { token: worker.token })).data.map((u) => u.nom);
+  for (const n of ['pièce', 'lot', 'carton', 'palette']) assert.ok(base.includes(n), `unité par défaut manquante : ${n}`);
+  assert.equal((await api('POST', '/unites', { token: worker.token, body: { nom: 'x' } })).status, 403);
+  const nom = `bidon ${uid()}`;
+  const c1 = await api('POST', '/unites', { token: manager.token, body: { nom } });
+  assert.equal(c1.status, 201);
+  const c2 = await api('POST', '/unites', { token: manager.token, body: { nom: nom.toUpperCase() } });
+  assert.equal(c2.data.id, c1.data.id, 'même unité, casse différente : pas de doublon');
+  assert.equal(c2.data.nom, nom);
+  assert.equal((await api('POST', '/unites', { token: manager.token, body: { nom: '' } })).status, 400);
+  // Un article avec une unité nouvelle l'ajoute à la liste ; une modification aussi.
+  const neuf = `fût ${uid()}`;
+  const a = await makeArticle(manager.token, { unite: neuf });
+  assert.equal(a.unite, neuf);
+  const autre = `sac ${uid()}`;
+  const p = await api('PATCH', `/articles/${a.id}`, { token: manager.token, body: { unite: autre.toUpperCase(), version: a.version } });
+  assert.equal(p.status, 200);
+  const after = (await api('GET', '/unites', { token: worker.token })).data.map((u) => u.nom);
+  assert.ok(after.includes(neuf));
+  assert.ok(after.some((n) => n.toLowerCase() === autre));
+});
+
+test('étiquettes : plusieurs tailles, exemplaires, case de départ, formats invalides refusés', async () => {
+  const a = await makeArticle(manager.token, { nom: `Etiq ${uid()}` });
+  const get = (qs) => api('GET', `/etiquettes.pdf?codes=${a.code}&${qs}`, { token: manager.token });
+  const f = (await api('GET', '/etiquettes/formats', { token: worker.token })).data;
+  assert.deepEqual(f.map((x) => x.key), ['a4_21', 'a4_8', 'a4_4', 'a4_2', 'a4_1', 'unit']);
+  for (const key of f.map((x) => x.key)) {
+    const r = await get(`format=${key}&copies=3`);
+    assert.equal(r.status, 200, key);
+    assert.match(r.headers?.get?.('content-type') || 'application/pdf', /pdf/);
+  }
+  assert.equal((await get('format=a4')).status, 200, 'ancien nom conservé');
+  assert.equal((await get('format=nimporte')).status, 400);
+  assert.equal((await get('format=a4_8&depart=9')).status, 400);
+  assert.equal((await get('format=a4_8&depart=8&copies=2&traits=1')).status, 200);
+  assert.equal((await get('copies=0')).status, 400);
+  assert.equal((await get('copies=51')).status, 400);
+  assert.equal((await api('GET', `/etiquettes.pdf?codes=${a.code}`, { token: worker.token })).status, 403);
+});

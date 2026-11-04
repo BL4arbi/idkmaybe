@@ -7,6 +7,7 @@
   let me;
   let emplacements = [];
   let fournisseurs = [];
+  let unites = [];
   let tab = 'articles';
   let selected = new Set();
   const filters = { q: '', emplacement: '', a_commander: false, inactifs: false };
@@ -24,7 +25,13 @@
       `<option value="${f.id}" ${f.id === selectedId ? 'selected' : ''}>${esc(f.nom)}</option>`).join('') +
     (create && isManager() ? `<option value="${NEW}">＋ Créer un fournisseur…</option>` : '');
   const fail = (e) => toast(e.message, 4500);
-  const loadRefs = async () => { [emplacements, fournisseurs] = await Promise.all([api('GET', '/emplacements'), api('GET', '/fournisseurs')]); };
+  const loadRefs = async () => { [emplacements, fournisseurs, unites] = await Promise.all([api('GET', '/emplacements'), api('GET', '/fournisseurs'), api('GET', '/unites')]); };
+  const uniteOptions = (selected, { create } = {}) => {
+    const names = unites.map((u) => u.nom);
+    if (selected && !names.some((n) => n.toLowerCase() === selected.toLowerCase())) names.push(selected);
+    return names.map((n) => `<option value="${esc(n)}" ${n.toLowerCase() === (selected || '').toLowerCase() ? 'selected' : ''}>${esc(n)}</option>`).join('') +
+      (create && isManager() ? `<option value="${NEW}">＋ Créer une unité…</option>` : '');
+  };
   const safeLink = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
 
   // A small dialog on top of the current one (the form underneath keeps what was typed).
@@ -53,7 +60,11 @@
   function quickCreate(kind) {
     return new Promise((resolve) => {
       const emp = kind === 'emplacement';
-      const { box, done } = layer(emp
+      const { box, done } = layer(kind === 'unite'
+        ? `<h2>Nouvelle unité de stockage</h2>
+           <label class="f">Nom * (ex. lot, carton, palette, bidon 5 L)<input id="n" maxlength="30"></label>
+           <p class="err" id="e"></p><div class="row"><button class="btn primary" id="ok">Créer</button><button class="btn" id="no">Annuler</button></div>`
+        : emp
         ? `<h2>Nouvel emplacement</h2>
            <label class="f">Nom *<input id="n" placeholder="ex. Étagère 2"></label>
            <label class="f">Placé dans<select id="p">${empOptions(null, { blank: '— tout en haut —' })}</select></label>
@@ -69,7 +80,9 @@
       q('#ok').onclick = async (ev) => {
         ev.target.disabled = true;
         try {
-          const row = emp
+          const row = kind === 'unite'
+            ? await api('POST', '/unites', { nom: q('#n').value })
+            : emp
             ? await api('POST', '/emplacements', { nom: q('#n').value, parent_id: q('#p').value || null })
             : await api('POST', '/fournisseurs', { nom: q('#n').value, lien: q('#l').value, contact: q('#c').value });
           await loadRefs();
@@ -87,8 +100,8 @@
       sel.value = last;
       const row = await quickCreate(kind);
       if (!row) return;
-      sel.innerHTML = kind === 'emplacement' ? empOptions(row.id, { blank, create: true }) : fourOptions(row.id, { create: true });
-      sel.value = String(row.id);
+      sel.innerHTML = kind === 'unite' ? uniteOptions(row.nom, { create: true }) : kind === 'emplacement' ? empOptions(row.id, { blank, create: true }) : fourOptions(row.id, { create: true });
+      sel.value = kind === 'unite' ? row.nom : String(row.id);
       last = sel.value;
     });
   }
@@ -148,10 +161,10 @@
     const list = view.querySelector('#alist');
     list.innerHTML = rows.length ? `<table><thead><tr>
         ${isManager() ? '<th style="width:30px"><input type="checkbox" id="all"></th>' : ''}
-        <th>Code</th><th>Article</th><th class="num">Stock</th><th class="num">Seuil</th><th>Emplacement habituel</th><th>Fournisseur</th><th></th></tr></thead><tbody>
+        <th></th><th>Code</th><th>Article</th><th class="num">Stock</th><th class="num">Seuil</th><th>Emplacement habituel</th><th>Fournisseur</th><th></th></tr></thead><tbody>
       ${rows.map((a) => `<tr class="click" data-code="${esc(a.code)}">
         ${isManager() ? `<td><input type="checkbox" class="sel" data-code="${esc(a.code)}" ${selected.has(a.code) ? 'checked' : ''}></td>` : ''}
-        <td>${esc(a.code)}</td><td><b>${esc(a.nom)}</b>${a.ref_fournisseur ? `<div class="muted small">réf. ${esc(a.ref_fournisseur)}</div>` : ''}</td>
+        <td>${L.thumb(a)}</td><td>${esc(a.code)}</td><td><b>${esc(a.nom)}</b>${a.ref_fournisseur ? `<div class="muted small">réf. ${esc(a.ref_fournisseur)}</div>` : ''}</td>
         <td class="num"><b>${num(a.total)}</b> ${esc(a.unite)}</td><td class="num">${a.seuil_alerte === null ? '' : num(a.seuil_alerte)}</td>
         <td class="small">${esc(a.emplacement_defaut_chemin || '')}</td><td class="small">${esc(a.fournisseur_nom || '')}</td>
         <td>${a.a_commander ? '<span class="badge warn">à commander</span>' : ''}${a.actif ? '' : '<span class="badge off">désactivé</span>'}</td></tr>`).join('')}
@@ -190,7 +203,7 @@
     const a = d.article;
     const m = openModal(`
       <div class="row" style="align-items:flex-start;flex-wrap:nowrap">
-        ${a.photo ? `<img class="photo" src="/api/articles/${esc(a.code)}/photo" alt="">` : ''}
+        ${a.photo ? `<img class="photo" src="/api/articles/${esc(a.code)}/photo?v=${encodeURIComponent(a.photo)}" alt="">` : ''}
         <div class="grow">
           <h2>${esc(a.nom)}</h2>
           <div class="muted">${esc(a.code)}${a.ref_fournisseur ? ' · réf. ' + esc(a.ref_fournisseur) : ''}${a.fournisseur_nom ? ' · ' + esc(a.fournisseur_nom) : ''}</div>
@@ -297,7 +310,7 @@
       <p class="muted small">${a ? esc(a.code) + ' · le stock ne se modifie pas ici : utilisez Entrée, Sortie ou Inventaire.' : 'Le code et le QR sont créés automatiquement.'}</p>
       <div class="cols">
         <label class="f">Nom *<input id="nom" value="${esc(a?.nom || '')}"></label>
-        <label class="f">Unité<input id="unite" value="${esc(a?.unite || 'pièce')}" list="unites"><datalist id="unites"><option>pièce</option><option>L</option><option>boîte</option><option>m</option><option>kg</option><option>paire</option></datalist></label>
+        <label class="f">Unité de stockage<select id="unite">${uniteOptions(a?.unite || 'pièce', { create: true })}</select></label>
         <label class="f">Référence fournisseur<input id="ref" value="${esc(a?.ref_fournisseur || '')}"></label>
         <label class="f">Fournisseur<select id="four">${fourOptions(a?.fournisseur_id, { create: true })}</select></label>
         <label class="f">Seuil d’alerte (vide = pas d’alerte)<input id="seuil" type="text" inputmode="decimal" value="${a?.seuil_alerte ?? ''}"></label>
@@ -305,12 +318,18 @@
         <label class="f">Emplacement habituel<select id="empd">${empOptions(a?.emplacement_defaut_id, { blank: '— choisir —', create: true })}</select></label>
         ${a ? '' : '<label class="f">Quantité en stock au départ<input id="init" type="text" inputmode="decimal" placeholder="0"></label>'}
       </div>
+      <div class="f"><span>Photo (pour reconnaître l’article sur le téléphone)</span>
+        <div class="row" style="flex-wrap:nowrap"><img id="ppre" class="photo" style="${a?.photo ? '' : 'display:none'}" ${a?.photo ? `src="/api/articles/${esc(a.code)}/photo?v=${encodeURIComponent(a.photo)}"` : ''} alt="">
+        <input type="file" id="pfile" accept="image/*"></div></div>
       <label class="f">Description<textarea id="desc" rows="2">${esc(a?.description || '')}</textarea></label>
       ${a ? `<label class="row small"><input type="checkbox" id="actif" ${a.actif ? 'checked' : ''}> Article actif (décocher pour le retirer des listes ; l’historique est gardé)</label>` : ''}
       <p class="err" id="err"></p>
       <div class="row"><button class="btn primary" id="ok">Enregistrer</button><button class="btn" id="no">Annuler</button></div>`);
     const v = (id) => m.querySelector(id).value;
     attachCreate(m.querySelector('#four'), 'fournisseur');
+    attachCreate(m.querySelector('#unite'), 'unite');
+    const pf = m.querySelector('#pfile');
+    pf.onchange = () => { const f = pf.files[0]; const img = m.querySelector('#ppre'); if (f) { img.src = URL.createObjectURL(f); img.style.display = ''; } };
     attachCreate(m.querySelector('#empd'), 'emplacement', { blank: '— choisir —' });
     m.querySelector('#no').onclick = () => (a ? fiche(a.code) : closeModal());
     m.querySelector('#ok').onclick = async (ev) => {
@@ -322,6 +341,11 @@
       ev.target.disabled = true;
       try {
         const r = a ? await api('PATCH', '/articles/' + a.id, body) : await api('POST', '/articles', body);
+        const pfile = m.querySelector('#pfile').files[0];
+        if (pfile) {
+          try { const blob = await L.shrink(pfile); await api('POST', `/articles/${r.id}/photo`, undefined, { raw: blob, headers: { 'Content-Type': blob.type } }); }
+          catch (pe) { toast('Article enregistré, mais la photo n’a pas été envoyée : ' + pe.message, 6000); }
+        }
         toast(a ? 'Article modifié' : `Article ${r.code} créé`);
         await show();
         if (!a) offerLabel(r.code); else fiche(r.code);
@@ -337,14 +361,32 @@
     m.querySelector('#n').onclick = closeModal;
   }
 
-  function labelsDialog(codes) {
-    const m = openModal(`<h2>Étiquettes QR</h2><p class="muted">${codes.length} étiquette(s) : ${esc(codes.slice(0, 6).join(', '))}${codes.length > 6 ? '…' : ''}</p>
-      <label class="f">Format<select id="fmt"><option value="a4">Planche A4 autocollante (3 × 7, 63,5 × 38,1 mm)</option><option value="unit">Une étiquette par page (70 × 40 mm, imprimante d’étiquettes)</option></select></label>
+  async function labelsDialog(codes) {
+    const formats = await api('GET', '/etiquettes/formats').catch(() => []);
+    const m = openModal(`<h2>Étiquettes QR</h2><p class="muted">${codes.length} article(s) / emplacement(s) : ${esc(codes.slice(0, 6).join(', '))}${codes.length > 6 ? '…' : ''}</p>
+      <label class="f">Taille<select id="fmt">${formats.map((f) => `<option value="${esc(f.key)}" data-per="${f.par_page}" ${f.key === 'a4_8' ? 'selected' : ''}>${esc(f.nom)}</option>`).join('')}</select></label>
+      <div class="cols">
+        <label class="f">Exemplaires de chaque<input id="copies" type="number" min="1" max="50" value="1"></label>
+        <label class="f" id="dep-box">Commencer à la case n°<input id="depart" type="number" min="1" value="1"></label>
+      </div>
+      <p class="muted small" id="dep-help">Pour finir une planche déjà entamée, indiquez la première case libre (de gauche à droite, puis de haut en bas).</p>
+      <label class="row small"><input type="checkbox" id="traits"> Tracer les traits de découpe (pour du papier ordinaire ; à laisser décoché sur des planches autocollantes)</label>
       <p class="err" id="err"></p>
       <div class="row"><button class="btn primary" id="go">Télécharger le PDF</button><button class="btn" id="no">Fermer</button></div>`, { narrow: true });
+    const fmt = m.querySelector('#fmt');
+    const sync = () => {
+      const per = Number(fmt.selectedOptions[0]?.dataset.per || 1);
+      m.querySelector('#depart').max = per;
+      if (Number(m.querySelector('#depart').value) > per) m.querySelector('#depart').value = 1;
+      m.querySelector('#dep-box').style.display = m.querySelector('#dep-help').style.display = per > 1 ? '' : 'none';
+    };
+    fmt.onchange = sync;
+    sync();
     m.querySelector('#no').onclick = closeModal;
     m.querySelector('#go').onclick = async () => {
-      try { await download(`/etiquettes.pdf?codes=${codes.join(',')}&format=${m.querySelector('#fmt').value}`, 'etiquettes.pdf'); toast('PDF téléchargé : imprimez-le à 100 % (sans mise à l’échelle).', 5000); } catch (e) { m.querySelector('#err').textContent = e.message; }
+      const q = new URLSearchParams({ codes: codes.join(','), format: fmt.value, copies: m.querySelector('#copies').value || '1', depart: m.querySelector('#depart').value || '1' });
+      if (m.querySelector('#traits').checked) q.set('traits', '1');
+      try { await download('/etiquettes.pdf?' + q, 'etiquettes.pdf'); toast('PDF téléchargé : imprimez-le à 100 % (sans mise à l’échelle).', 5000); } catch (e) { m.querySelector('#err').textContent = e.message; }
     };
   }
 
@@ -357,24 +399,12 @@
       const file = m.querySelector('#f').files[0];
       if (!file) return;
       try {
-        const blob = await shrink(file);
+        const blob = await L.shrink(file);
         await api('POST', `/articles/${a.id}/photo`, undefined, { raw: blob, headers: { 'Content-Type': blob.type } });
         toast('Photo enregistrée');
         fiche(a.code);
       } catch (e) { m.querySelector('#err').textContent = e.message; }
     };
-  }
-
-  // Phone photos are several MB: shrink to 1280 px before sending.
-  async function shrink(file) {
-    if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Choisissez une image JPEG, PNG ou WebP.');
-    const bmp = await createImageBitmap(file);
-    const ratio = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * ratio);
-    c.height = Math.round(bmp.height * ratio);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Image illisible'))), 'image/jpeg', 0.85));
   }
 
   function importDialog() {
