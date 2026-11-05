@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, dialog, ipcMain, nativeImage, safeStorage, shell } = require('electron');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs');
@@ -121,6 +121,60 @@ ipcMain.handle('logistique:notifications', async (_e, token) => {
   }
 });
 
+ipcMain.handle('logistique:notification-vue', async (_e, token, cle) => {
+  if (typeof token !== 'string' || !token || typeof cle !== 'string') return false;
+  try {
+    const res = await fetch(`${logistiqueUrl}/api/notifications/vu`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cle }),
+      signal: AbortSignal.timeout(6000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+});
+
+// ── Attention : ce qui attend la personne, même fenêtre réduite ─────────────
+// Tant qu'il reste du travail à traiter : compteur sur l'icône de la barre des tâches, bulle Windows
+// (cliquable) à chaque nouveauté puis rappelée toutes les 20 min, clignotement tant que la fenêtre n'est pas ouverte.
+const REMIND_MS = 20 * 60 * 1000;
+let lastToast = 0;
+let toastRef = null; // garde la bulle en vie (sinon elle peut être ramassée avant d'être cliquée)
+
+function showHub(page) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+  if (page) mainWindow.webContents.send('hub:go', page);
+}
+
+ipcMain.handle('hub:attention', (_e, a) => {
+  if (!mainWindow || mainWindow.isDestroyed() || !a || typeof a !== 'object') return false;
+  const todo = Math.max(0, Math.min(999, Number(a.todo) || 0));
+  const visible = mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused();
+  try {
+    const icon = todo && typeof a.badge === 'string' && a.badge.startsWith('data:image/png') ? nativeImage.createFromDataURL(a.badge) : null;
+    mainWindow.setOverlayIcon(icon, todo ? `${todo} à traiter` : '');
+  } catch { /* overlay is cosmetic */ }
+  if (!todo) { mainWindow.flashFrame(false); lastToast = 0; return true; }
+  const now = Date.now();
+  const due = a.fresh || now - lastToast > REMIND_MS;
+  if (!visible && due && Notification.isSupported()) {
+    lastToast = now;
+    const n = new Notification({ title: String(a.title || 'Tacquet Hub').slice(0, 120), body: String(a.body || '').slice(0, 300), timeoutType: 'never' });
+    n.on('click', () => showHub(typeof a.page === 'string' ? a.page : null));
+    toastRef = n;
+    n.show();
+    mainWindow.flashFrame(true);
+  } else if (visible) {
+    mainWindow.flashFrame(false);
+  }
+  return true;
+});
+
 ipcMain.handle('hub:info', () => ({
   version: app.getVersion(),
   serverUrl,
@@ -204,6 +258,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      backgroundThrottling: false, // fenêtre réduite : les notifications continuent d'être relevées
       preload: path.join(__dirname, 'preload.js'),
     },
   });
@@ -229,6 +284,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   mainWindow = win;
+  win.on('focus', () => win.flashFrame(false));
   apps = new AppManager({
     window: win,
     log,

@@ -90,5 +90,14 @@ const L = (() => {
     ? `<img class="thumb ${cls}" loading="lazy" src="/api/articles/${esc(a.code)}/photo?v=${encodeURIComponent(a.photo)}" alt="">`
     : `<div class="thumb none ${cls}" aria-hidden="true">${esc((a.nom || '?').trim().charAt(0).toUpperCase())}</div>`;
 
-  return { esc, uuid, num, date, api, download, toast, toggleTheme, ApiError, shrink, thumb };
+  // Opens the person's mail client with a ready-to-send message (nothing is sent by the server).
+  const mailto = (to, subject, body) => {
+    const a = document.createElement('a');
+    a.href = `mailto:${encodeURIComponent(to || '').replace(/%40/g, '@').replace(/%2C/g, ',')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+
+  return { esc, uuid, num, date, api, download, toast, toggleTheme, ApiError, shrink, thumb, mailto };
 })();

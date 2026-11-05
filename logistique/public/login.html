@@ -26,7 +26,7 @@
   const go = document.getElementById('go');
   const next = new URLSearchParams(location.search).get('next');
   // Only local addresses: no redirection to another site after login.
-  const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/m';
+  const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/m/accueil';
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.textContent = '';

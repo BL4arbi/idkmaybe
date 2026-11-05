@@ -27,6 +27,7 @@ const notifs = {
     this.data = null;
     this.token = null;
     this.lastTodo = null;
+    window.hub.attention({ todo: 0 }).catch(() => {});
     this.paint();
   },
 
@@ -42,14 +43,41 @@ const notifs = {
     this.paint();
   },
 
-  // A desktop notification only when MORE work than before arrives (never on the first load).
+  // Native side (Windows toast, taskbar counter, flashing): fires when MORE work arrives, and is
+  // repeated every 20 min while work is left and the window is not in front. Resolved = it stops.
   popup(data) {
     const todo = data.a_traiter || 0;
-    if (this.lastTodo !== null && todo > this.lastTodo) {
-      const first = data.items.find((i) => i.niveau === 'action');
-      try { new Notification('Tacquet Hub', { body: first ? first.titre : 'Du nouveau à traiter' }); } catch { /* notifications blocked */ }
-    }
+    const first = data.items.find((i) => i.niveau === 'action') || data.items.find((i) => i.niveau !== 'info');
+    const fresh = this.lastTodo !== null && todo > this.lastTodo;
     this.lastTodo = todo;
+    window.hub.attention({
+      todo, fresh,
+      title: todo ? `Tacquet Hub · ${todo} à traiter` : 'Tacquet Hub',
+      body: first ? [first.titre, ...(first.lignes || []).slice(0, 2)].join('\n') : '',
+      page: first ? `app:${first.app}` : null,
+      badge: todo ? this.badgeImage(todo) : null,
+    }).catch(() => {});
+  },
+
+  badgeImage(n) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.fillStyle = '#d93025';
+    g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff';
+    g.font = 'bold 20px sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(n > 99 ? '99+' : String(n), 16, 17, 28);
+    return c.toDataURL('image/png');
+  },
+
+  // The cross: closes an answer (confirmed / refused / ordered…) for good, on the server too.
+  async dismiss(item) {
+    if (!item.vu || !this.token) return;
+    this.data.items = this.data.items.filter((i) => i !== item);
+    this.paint();
+    await window.hub.notificationVue(this.token, item.vu);
   },
 
   ICON: { action: '⏳', info: 'ℹ️', ok: '✅', refus: '❌' },
@@ -87,7 +115,12 @@ const notifs = {
         el('div', { class: 'notif-text' },
           el('b', {}, `${this.ICON[i.niveau] || ''} ${i.titre}`),
           i.lignes?.length ? el('ul', {}, i.lignes.map((l) => el('li', {}, l))) : null),
-        el('button', { class: 'btn', onclick: () => app.go(`app:${i.app}`) }, 'Ouvrir'))),
+        el('div', { class: 'notif-actions' },
+          el('button', { class: 'btn', onclick: () => app.go(`app:${i.app}`) }, 'Ouvrir'),
+          i.vu ? el('button', { class: 'btn notif-close', title: 'Fermer', 'aria-label': 'Fermer', onclick: () => this.dismiss(i) }, '✕') : null))),
       items.length > shown.length ? el('div', { class: 'muted' }, `… et ${items.length - shown.length} autre(s)`) : null));
   },
 };
+
+// Click on the Windows toast: bring the Hub forward on the right app.
+window.hub.onGo?.((page) => { try { app.go(page); } catch { /* not logged in yet */ } });

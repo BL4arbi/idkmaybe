@@ -563,7 +563,7 @@
       <div class="sect row">
         ${waiting ? '<button class="btn ok" id="rec">Réceptionner</button>' : ''}
         ${draft && mgr ? '<button class="btn primary" id="send">Marquer comme envoyée…</button>' : ''}
-        ${mgr ? '<button class="btn" id="pdf">Bon de commande (PDF)</button>' : ''}
+        ${mgr ? '<button class="btn" id="pdf">Bon de commande (PDF)</button><button class="btn" id="mail">✉ Mail au fournisseur</button>' : ''}
         <span class="grow"></span>
         ${mgr && c.statut === 'partielle' ? '<button class="btn" id="close">Clore (solde annulé)…</button>' : ''}
         ${mgr && (draft || c.statut === 'envoyee') ? '<button class="btn" id="cancel">Annuler la commande…</button>' : ''}
@@ -608,6 +608,15 @@
         await api('POST', `/commandes/${c.id}/lignes`, { article_id: id, quantite: m.querySelector('#aq').value, version: c.version }); reload();
       });
     }
+    m.querySelector('#mail')?.addEventListener('click', () => {
+      const to = d.fournisseur?.email || '';
+      const body = ['Bonjour,', '', `Nous souhaitons passer la commande suivante (réf. interne ${c.code}) :`, '',
+        ...lignes.map((l) => `- ${l.nom}${l.ref_fournisseur ? ` (réf. ${l.ref_fournisseur})` : ''} : ${num(l.quantite_commandee)} ${l.unite || ''}`.trim()), '',
+        c.date_attendue ? `Livraison souhaitée avant le ${new Date(String(c.date_attendue).slice(0, 10) + 'T12:00:00').toLocaleDateString('fr-FR')}.` : '',
+        'Merci de nous confirmer la disponibilité, le prix et le délai de livraison.', '', 'Cordialement,', me?.nom || '', 'Tacquet'].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
+      if (!to) toast('Ce fournisseur n’a pas d’adresse mail : renseignez-la dans l’onglet Fournisseurs.', 4500);
+      L.mailto(to, `Commande ${c.code} - Tacquet`, body);
+    });
     m.querySelector('#pdf')?.addEventListener('click', () => run(() => download(`/commandes/${c.code}/bon.pdf`, `${c.code}.pdf`)));
     m.querySelector('#send')?.addEventListener('click', () => run(async () => {
       if (!lignes.length) throw new Error('La commande est vide.');

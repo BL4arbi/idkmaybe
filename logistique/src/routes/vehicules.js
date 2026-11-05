@@ -305,11 +305,11 @@ const RESA_SQL = `
     FROM vehicule_reservations r JOIN vehicules v ON v.id = r.vehicule_id`;
 
 // Le planning montre les réservations confirmées ET celles en attente (elles bloquent le créneau).
-// Avec moi=1, on voit aussi ses demandes refusées des 14 derniers jours (la raison est affichée).
+// Avec moi=1, on voit aussi ses demandes refusées des 3 derniers jours (la raison est affichée) tant qu'on ne les a pas fermées.
 router.get('/reservations', user, wrap(async (req, res) => {
   const moi = req.query.moi === '1';
-  const where = [moi ? "(r.statut IN ('active', 'en_attente') OR (r.statut = 'refusee' AND r.decide_at > now() - interval '14 days'))" : "r.statut IN ('active', 'en_attente')"];
-  const params = [];
+  const params = moi ? [req.user.id] : [];
+  const where = [moi ? "(r.statut IN ('active', 'en_attente') OR (r.statut = 'refusee' AND r.decide_at > now() - interval '3 days' AND NOT EXISTS (SELECT 1 FROM notif_vues n WHERE n.user_id = $1 AND n.cle = 'resa:' || r.id || ':refusee')))" : "r.statut IN ('active', 'en_attente')"];
   const du = req.query.du ? new Date(String(req.query.du)) : null;
   const au = req.query.au ? new Date(String(req.query.au)) : null;
   if ((du && Number.isNaN(du.getTime())) || (au && Number.isNaN(au.getTime()))) throw new HttpError(400, 'Dates invalides.');

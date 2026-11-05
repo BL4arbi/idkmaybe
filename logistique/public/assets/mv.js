@@ -13,6 +13,7 @@
     <div class="ph-top">
       <a href="/m/vehicules"><img src="/logo.png" alt="Tacquet"></a>
       <h2 class="grow" style="font-size:18px">${esc(title)}</h2>
+      <a class="btn small" href="/m/accueil" aria-label="Accueil" style="text-decoration:none">🏠</a>
       <button class="btn small" id="theme" aria-label="Mode jour / sombre">◐</button>
       <button class="btn small" id="logout">Quitter</button>
     </div>`;
@@ -30,12 +31,15 @@
     const attente = aConfirmer.length ? `<div class="card" style="border-color:var(--warning)"><b>⏳ ${aConfirmer.length} demande${aConfirmer.length > 1 ? 's' : ''} à confirmer</b>
         ${aConfirmer.map((r) => `<div class="small" style="margin-top:10px"><b>${esc(r.user_nom)}</b> · ${esc(r.plaque)}<br>${esc(when(r.debut))} → ${esc(when(r.fin))}${r.affaire ? '<br>' + esc(r.affaire) : ''}
           <div class="row" style="margin-top:6px"><button class="btn small primary" data-ok="${r.id}">Confirmer</button><button class="btn small" data-ko="${r.id}">Refuser</button></div></div>`).join('')}</div>` : '';
-    const mes = miennes.length ? `<div class="card"><b>Vos demandes</b>${miennes.map((r) => `<div class="small" style="margin-top:8px">${esc(r.plaque)} · ${esc(when(r.debut))} → ${esc(when(r.fin))}<br>${r.statut === 'en_attente' ? '<span class="badge warn">En attente de confirmation</span>' : `<span class="badge bad">Refusée</span> ${esc(r.motif_refus || '')}`}</div>`).join('')}</div>` : '';
+    const mes = miennes.length ? `<div class="card"><b>Vos demandes</b>${miennes.map((r) => `<div class="small" style="margin-top:8px">${esc(r.plaque)} · ${esc(when(r.debut))} → ${esc(when(r.fin))}<br>${r.statut === 'en_attente' ? '<span class="badge warn">En attente de confirmation</span>' : `<span class="badge bad">Refusée</span> ${esc(r.motif_refus || '')} <button class="btn small" data-vu="resa:${r.id}:refusee" aria-label="Fermer">✕</button>`}</div>`).join('')}</div>` : '';
     app.innerHTML = `${top('Véhicules')}${attente}${mes}
       <input type="search" id="q" placeholder="Plaque, modèle, personne…" autocomplete="off" aria-label="Rechercher un véhicule">
       <div id="list"></div>
       ${me.apps?.includes('stock') ? '<a class="big neutral" href="/m" style="text-align:center;text-decoration:none;margin-top:18px">📦 Aller au stock</a>' : ''}`;
     wireTop();
+    app.querySelectorAll('[data-vu]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('POST', '/notifications/vu', { cle: b.dataset.vu }); location.reload(); } catch (e) { L.toast(e.message, 4500); }
+    }));
     app.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
       try { await api('POST', `/vehicules/reservations/${b.dataset.ok}/confirmer`, {}); location.reload(); } catch (e) { L.toast(e.message, 4500); }
     }));

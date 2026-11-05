@@ -8,6 +8,7 @@
     <div class="ph-top">
       <a href="/m"><img src="/logo.png" alt="Tacquet"></a>
       <h2 class="grow" style="font-size:18px">${esc(title)}</h2>
+      <a class="btn small" href="/m/accueil" aria-label="Accueil" style="text-decoration:none">🏠</a>
       <button class="btn small" id="theme" aria-label="Mode jour / sombre">◐</button>
       <button class="btn small" id="logout">Quitter</button>
     </div>`;
@@ -33,31 +34,36 @@
       </div>
     </a>`;
 
-  // ── Home: search + last articles ───────────────────────
+  // ── Home: tout le stock (recherche instantanée) + mes derniers articles ──
   async function home() {
     app.innerHTML = `${top('Stock')}
       <input type="search" id="q" placeholder="Nom, code (C00042)…" autocomplete="off" aria-label="Rechercher un article">
-      <div id="list"></div>
+      <div id="list"><p class="muted" style="margin-top:16px">Chargement du stock…</p></div>
       ${me.apps?.includes('vehicules') ? '<a class="big neutral" href="/m/vehicules" style="text-align:center;text-decoration:none;margin-top:18px">🚗 Aller aux véhicules</a>' : ''}`;
     wireTop();
     const list = document.getElementById('list');
     const q = document.getElementById('q');
-    const show = (rows, title) => {
-      list.innerHTML = rows.length
-        ? (title ? `<p class="muted small" style="margin:14px 0 0">${title}</p>` : '') + rows.map(articleCard).join('')
-        : '<p class="muted" style="margin-top:16px">Aucun article trouvé.</p>';
+    // Tout le stock est chargé une fois, la recherche se fait ensuite sur le téléphone (rien à attendre).
+    const [all, mine] = await Promise.all([api('GET', '/articles'), api('GET', '/mes-articles').catch(() => [])]);
+    const PAGE = 60;
+    let shown = PAGE;
+    const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const draw = () => {
+      const v = norm(q.value.trim());
+      if (v) {
+        const rows = all.filter((a) => `${norm(a.nom)} ${norm(a.code)} ${norm(a.ref_fournisseur)}`.includes(v));
+        list.innerHTML = rows.length ? `<p class="muted small" style="margin:14px 0 0">${rows.length} article${rows.length > 1 ? 's' : ''} trouvé${rows.length > 1 ? 's' : ''}</p>${rows.slice(0, 200).map(articleCard).join('')}` : '<p class="muted" style="margin-top:16px">Aucun article trouvé.</p>';
+        return;
+      }
+      const page = all.slice(0, shown);
+      list.innerHTML = (mine.length ? `<p class="muted small" style="margin:14px 0 0">Mes derniers articles</p>${mine.slice(0, 5).map(articleCard).join('')}` : '')
+        + `<p class="muted small" style="margin:18px 0 0">Tout le stock (${all.length} article${all.length > 1 ? 's' : ''})</p>`
+        + (page.length ? page.map(articleCard).join('') : '<p class="muted" style="margin-top:16px">Le stock est vide.</p>')
+        + (all.length > shown ? `<button class="big neutral" id="more" style="font-size:16px">Afficher la suite (${all.length - shown} de plus)</button>` : '');
+      document.getElementById('more')?.addEventListener('click', () => { shown += PAGE; draw(); });
     };
-    const recents = async () => show(await api('GET', '/mes-articles'), 'Mes derniers articles');
-    let timer;
-    q.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(async () => {
-        const v = q.value.trim();
-        if (!v) return recents();
-        try { show(await api('GET', '/articles?q=' + encodeURIComponent(v))); } catch (e) { list.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
-      }, 250);
-    });
-    await recents();
+    q.addEventListener('input', draw);
+    draw();
   }
 
   // ── Article page ───────────────────────────────────────

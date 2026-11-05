@@ -12,6 +12,7 @@
     <div class="ph-top">
       <a href="${back}"><img src="/logo.png" alt="Tacquet"></a>
       <h2 class="grow" style="font-size:18px">${esc(title)}</h2>
+      <a class="btn small" href="/m/accueil" aria-label="Accueil" style="text-decoration:none">🏠</a>
       <button class="btn small" id="theme" aria-label="Mode jour / sombre">◐</button>
       <button class="btn small" id="logout">Quitter</button>
     </div>`;

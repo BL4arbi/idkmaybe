@@ -79,10 +79,14 @@ async function drawLabel(doc, item, x, y, w, h, hasLogo) {
     const tx = x + (q + 4 * s) * MM;
     const tw = (w - q - 5.5 * s) * MM;
     if (hasLogo) doc.image(LOGO, tx, y + 2.5 * s * MM, { fit: [Math.min(30 * s, w - q - 6 * s) * MM, 7 * s * MM] });
-    doc.font('Helvetica-Bold').fontSize(10 * s).fillColor('#000')
-      .text(item.nom, tx, y + 11 * s * MM, { width: tw, height: (h - 18 * s) * MM, ellipsis: true });
+    // Le format / l'unité se place juste sous le nom (et non plus en bas) : on gagne de la place pour le nom.
+    const unitH = item.unite ? 4.5 * s : 0;
+    const maxH = (h - 11 * s - 3 * s - unitH) * MM;
+    doc.font('Helvetica-Bold').fontSize(10 * s).fillColor('#000');
+    const nameH = Math.min(doc.heightOfString(item.nom, { width: tw }), maxH);
+    doc.text(item.nom, tx, y + 11 * s * MM, { width: tw, height: maxH, ellipsis: true });
     if (item.unite) doc.font('Helvetica').fontSize(8 * s).fillColor('#444')
-      .text(`Unité : ${item.unite}`, tx, y + (h - 6.5 * s) * MM, { width: tw, lineBreak: false });
+      .text(`Unité : ${item.unite}`, tx, y + 11 * s * MM + nameH + 1 * s * MM, { width: tw, lineBreak: false });
   } else {
     const s = Math.min(w / 105, h / 148.5);
     const pad = 8 * s;
@@ -90,10 +94,13 @@ async function drawLabel(doc, item, x, y, w, h, hasLogo) {
     doc.image(qr, x + (w - q) / 2 * MM, y + pad * MM, { width: q * MM, height: q * MM });
     doc.font('Helvetica-Bold').fontSize(20 * s).fillColor('#000')
       .text(item.code, x + pad * MM, y + (pad + q + 2 * s) * MM, { width: (w - 2 * pad) * MM, align: 'center', lineBreak: false });
-    doc.font('Helvetica-Bold').fontSize(24 * s).fillColor('#000')
-      .text(item.nom, x + pad * MM, y + (pad + q + 14 * s) * MM, { width: (w - 2 * pad) * MM, height: (h - q - pad * 2 - 34 * s) * MM, align: 'center', ellipsis: true });
+    const unitH = item.unite ? 7 * s : 0;
+    const maxH = (h - q - pad * 2 - 34 * s - unitH) * MM;
+    doc.font('Helvetica-Bold').fontSize(24 * s).fillColor('#000');
+    const nameH = Math.min(doc.heightOfString(item.nom, { width: (w - 2 * pad) * MM }), maxH);
+    doc.text(item.nom, x + pad * MM, y + (pad + q + 14 * s) * MM, { width: (w - 2 * pad) * MM, height: maxH, align: 'center', ellipsis: true });
     if (hasLogo) doc.image(LOGO, x + (w - 40 * s) / 2 * MM, y + (h - 14 * s) * MM, { fit: [40 * s * MM, 9 * s * MM] });
     if (item.unite) doc.font('Helvetica').fontSize(12 * s).fillColor('#444')
-      .text(`Unité : ${item.unite}`, x + pad * MM, y + (h - 22 * s) * MM, { width: (w - 2 * pad) * MM, align: 'center', lineBreak: false });
+      .text(`Unité : ${item.unite}`, x + pad * MM, y + (pad + q + 14 * s) * MM + nameH + 1.5 * s * MM, { width: (w - 2 * pad) * MM, align: 'center', lineBreak: false });
   }
 }

@@ -252,6 +252,14 @@ ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS decide_at TIMESTAMPTZ
 ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS motif_refus TEXT;
 CREATE INDEX IF NOT EXISTS vehicule_resa_attente_idx ON vehicule_reservations (created_at) WHERE statut = 'en_attente';
 
+-- Réponses à ses demandes que la personne a fermées avec la croix (par personne ; clé = « resa:12:refusee »…).
+CREATE TABLE IF NOT EXISTS notif_vues (
+  user_id INT NOT NULL,
+  cle     TEXT NOT NULL,
+  vu_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, cle)
+);
+
 -- ═══ Stock matière (matière brute) ════════════════════════════════════════
 -- Catalogue des matières (la liste grandit à chaque ajout), les morceaux réels (barre, tôle…)
 -- avec ce qu'il reste, chaque retrait tracé, et les demandes des utilisateurs.

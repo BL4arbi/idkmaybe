@@ -11,7 +11,7 @@ let qhsePool = null;
 
 export const normNom = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[\s,-]+/).filter(Boolean).sort().join(' ');
 
-function qhse() {
+export function qhseDb() {
   if (!process.env.QHSE_DB_HOST) return null;
   qhsePool ||= mysql.createPool({
     host: process.env.QHSE_DB_HOST,
@@ -26,7 +26,7 @@ function qhse() {
 }
 
 async function fromQhse() {
-  const p = qhse();
+  const p = qhseDb();
   if (!p) return null;
   const [rows] = await p.query('SELECT id, nom, prenom FROM personnel WHERE archived_at IS NULL ORDER BY nom, prenom');
   return rows.map((r) => ({ ref: `qhse:${r.id}`, nom: `${String(r.prenom || '').trim()} ${String(r.nom || '').trim()}`.trim() })).filter((r) => r.nom);

@@ -432,6 +432,7 @@
       const b = [];
       if (mgr && d.statut === 'demandee') b.push(`<button class="btn small" data-act="valider" data-id="${d.id}">Valider</button>`);
       if (mgr && d.statut !== 'commandee') b.push(`<button class="btn small" data-act="commander" data-id="${d.id}">Commandée</button>`);
+      if (mgr) b.push(`<button class="btn small" data-act="mail" data-id="${d.id}" title="Écrire au fournisseur">✉</button>`);
       if (mgr) b.push(`<button class="btn small primary" data-act="recevoir" data-id="${d.id}">Réceptionner</button><button class="btn small" data-act="refuser" data-id="${d.id}">Refuser</button>`);
       if (!mgr || d.demandeur_id === me.id) if (!(d.statut === 'commandee' && !mgr)) b.push(`<button class="btn small" data-act="annuler" data-id="${d.id}">Annuler</button>`);
       return b.join(' ');
@@ -445,6 +446,7 @@
       const d = rows.find((x) => x.id === Number(b.dataset.id));
       try {
         if (b.dataset.act === 'recevoir') return recevoirForm({ demande: d });
+        if (b.dataset.act === 'mail') return mailForm(d);
         if (b.dataset.act === 'valider') await api('POST', `/matiere/demandes/${d.id}/traiter`, { action: 'valider', version: d.version });
         if (b.dataset.act === 'commander') {
           const m = openModal(`<h2>Confirmer la commande</h2><p class="muted">${esc(d.libelle)} · ${qte(d.qte, d.unite)}</p><label class="f">Chez quel fournisseur ?<select id="four">${fourOptions(d.fournisseur_id)}</select></label><div class="cols"><label class="f">Livraison prévue le<input type="date" id="dl" value="${esc(d.date_attendue || '')}"></label><label class="f">N° de commande chez le fournisseur<input id="rf" value="${esc(d.reference || '')}"></label></div><label class="f">Remarque pour le demandeur<input id="rep"></label><p class="err" id="err"></p><div class="row"><button class="btn primary" id="ok">Valider</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
@@ -466,6 +468,32 @@
         }
         show();
       } catch (er) { fail(er); }
+    };
+  }
+
+  // Mail to the supplier for a request: pick the supplier, the message is prepared (reference from the catalogue).
+  async function mailForm(d) {
+    let sups = [];
+    if (d.matiere_id) { try { sups = (await api('GET', `/matiere/matieres/${d.matiere_id}`)).matiere.fournisseurs || []; } catch { /* catalogue unreachable: plain list */ } }
+    const first = d.fournisseur_id || sups[0]?.fournisseur_id || null;
+    const m = openModal(`<h2>Mail au fournisseur</h2><p class="muted">${esc(d.libelle)} · ${qte(d.qte, d.unite)}</p>
+      <label class="f">Fournisseur<select id="four">${fourOptions(first)}</select></label><p class="small muted" id="to"></p>
+      <div class="row"><button class="btn primary" id="ok">Ouvrir le mail</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
+    const sel = m.querySelector('#four');
+    const cur = () => fournisseurs.find((f) => String(f.id) === sel.value);
+    const showTo = () => { m.querySelector('#to').textContent = cur() ? (cur().email ? 'À : ' + cur().email : 'Ce fournisseur n’a pas d’adresse mail (renseignez-la dans l’onglet Fournisseurs).') : ''; };
+    sel.onchange = showTo; showTo();
+    m.querySelector('#no').onclick = closeModal;
+    m.querySelector('#ok').onclick = () => {
+      const f = cur();
+      if (!f) { m.querySelector('#to').textContent = 'Choisissez un fournisseur.'; return; }
+      const ref = sups.find((s) => s.fournisseur_id === f.id)?.reference;
+      const body = ['Bonjour,', '', 'Nous souhaitons commander :', '',
+        `- ${d.libelle}${ref ? ` (votre réf. ${ref})` : ''} : ${qte(d.qte, d.unite)}`, '',
+        d.affaire ? `Affaire : ${d.affaire}` : '', d.urgence === 'urgente' ? 'Commande URGENTE.' : '', d.commentaire ? `Précisions : ${d.commentaire}` : '',
+        'Merci de nous confirmer la disponibilité, le prix et le délai de livraison.', '', 'Cordialement,', me.nom || '', 'Tacquet'].filter((x, i, a) => x !== '' || a[i - 1] !== '').join('\n');
+      L.mailto(f.email || '', `Demande de prix / commande - ${d.libelle}`, body);
+      closeModal();
     };
   }
 

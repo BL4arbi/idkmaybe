@@ -18,13 +18,13 @@ async function load({ view, url, token, label, startHint, onError, log }) {
 
   // Links open in the normal browser; the app stays in the Hub.
   wc.setWindowOpenHandler(({ url: target }) => {
-    if (/^https?:/.test(target)) shell.openExternal(target);
+    if (/^(https?|mailto):/.test(target)) shell.openExternal(target);
     return { action: 'deny' };
   });
   wc.on('will-navigate', (e, target) => {
     if (new URL(target).origin !== origin) {
       e.preventDefault();
-      if (/^https?:/.test(target)) shell.openExternal(target);
+      if (/^(https?|mailto):/.test(target)) shell.openExternal(target);
     }
   });
   wc.on('did-fail-load', (_e, code, description, failedUrl, isMainFrame) => {

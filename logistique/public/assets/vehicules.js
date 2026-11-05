@@ -105,7 +105,7 @@
     const panelMiennes = miennes.length ? `<div class="panel" style="padding:12px;margin-bottom:12px"><b>Vos demandes</b>
         <table style="margin-top:8px"><tbody>${miennes.map((r) => `<tr><td class="small"><b>${esc(r.plaque)}</b> ${esc(r.modele || '')}<div>${esc(when(r.debut))} → ${esc(when(r.fin))}</div></td>
           <td>${r.statut === 'en_attente' ? '<span class="badge warn">En attente de confirmation</span>' : `<span class="badge bad">Refusée</span><div class="small" style="color:var(--danger,#c0392b)">${esc(r.motif_refus || '')}</div>`}</td>
-          <td style="text-align:right">${r.statut === 'en_attente' ? `<button class="btn small" data-cx="${r.id}">Annuler la demande</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+          <td style="text-align:right;white-space:nowrap">${r.statut === 'en_attente' ? `<button class="btn small" data-cx="${r.id}">Annuler la demande</button>` : `<button class="btn small" data-vu="resa:${r.id}:refusee" title="Fermer" aria-label="Fermer">✕</button>`}</td></tr>`).join('')}</tbody></table></div>` : '';
     const days = Array.from({ length: cal.span }, (_, i) => addDays(from, i));
     const today = startOfDay(new Date()).getTime();
         const rows = vehicules.filter((v) => v.actif && (!cal.q || `${v.plaque} ${v.modele || ''} ${v.attribution || ''}`.toLowerCase().includes(cal.q.toLowerCase())));
@@ -147,7 +147,9 @@
       const okB = e.target.closest('[data-ok]');
       const koB = e.target.closest('[data-ko]');
       const cxB = e.target.closest('[data-cx]');
+      const vuB = e.target.closest('[data-vu]');
       try {
+        if (vuB) { await api('POST', '/notifications/vu', { cle: vuB.dataset.vu }); return show(); }
         if (okB) { await api('POST', `/vehicules/reservations/${okB.dataset.ok}/confirmer`, {}); toast('Réservation confirmée'); return show(); }
         if (koB) {
           const why = await askText('Refuser la demande', 'Raison du refus (le demandeur la verra)', 'Refuser');

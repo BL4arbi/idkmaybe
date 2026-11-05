@@ -134,4 +134,31 @@ test('notifications : à confirmer / à traiter pour les responsables, réponse 
   const none = await makeUser(admin, null, { access: {} });
   assert.equal((await api('GET', '/notifications', { token: none.token })).data.total, 0);
   assert.equal((await api('GET', '/notifications')).status, 401);
+  const me = (await api('GET', '/notifications', { token: buy.token })).data;
+  assert.deepEqual(me.apps, ['stock', 'matiere'].filter((k) => k === 'stock' || k === 'matiere').sort((a, b) => me.apps.indexOf(a) - me.apps.indexOf(b)));
+  assert.equal(me.nom, buy.nom, 'le nom sert à l’accueil téléphone');
+});
+
+test('la croix ferme une réponse (refus de véhicule, demande de matière) pour la personne seulement', async () => {
+  const v = await newVehicule();
+  const r = (await V(usr.token, 'POST', `/${v.id}/reservations`, { debut: inH(24), fin: inH(30) })).data;
+  await V(mgr.token, 'POST', `/reservations/${r.id}/refuser`, { motif: 'Essai' });
+  const refus = (token) => api('GET', '/notifications', { token }).then((x) => x.data.items.filter((i) => i.vu === `resa:${r.id}:refusee`));
+  assert.equal((await refus(usr.token)).length, 1);
+  assert.equal((await V(usr.token, 'GET', `/reservations?moi=1&vehicule=${v.id}`)).data.some((x) => x.statut === 'refusee'), true);
+  assert.equal((await api('POST', '/notifications/vu', { token: usr.token, body: { cle: 'n’importe quoi' } })).status, 400);
+  assert.equal((await api('POST', '/notifications/vu', { token: usr.token, body: { cle: `resa:${r.id}:refusee` } })).status, 200);
+  assert.equal((await api('POST', '/notifications/vu', { token: usr.token, body: { cle: `resa:${r.id}:refusee` } })).status, 200, 'sans effet la deuxième fois');
+  assert.equal((await refus(usr.token)).length, 0, 'plus dans les notifications');
+  assert.equal((await V(usr.token, 'GET', `/reservations?moi=1&vehicule=${v.id}`)).data.some((x) => x.statut === 'refusee'), false, 'plus dans « Vos demandes »');
+  assert.equal((await api('POST', '/notifications/vu', { body: { cle: 'resa:1:refusee' } })).status, 401);
+  // les demandes de matière aussi
+  const d = (await api('POST', '/matiere/demandes', { token: usr.token, body: { libelle: `Zinc ${uid()}`, quantite: 1 } })).data;
+  await api('POST', `/matiere/demandes/${d.id}/traiter`, { token: buy.token, body: { action: 'refuser', reponse: 'Hors budget' } });
+  const has = async () => (await api('GET', '/notifications', { token: usr.token })).data.items.some((i) => i.vu === `demande:${d.id}:refusee`);
+  assert.equal(await has(), true);
+  await api('POST', '/notifications/vu', { token: usr.token, body: { cle: `demande:${d.id}:refusee` } });
+  assert.equal(await has(), false);
+  // la fermeture d'un utilisateur ne touche pas celle des autres
+  assert.equal((await api('GET', '/notifications', { token: usr2.token })).data.items.some((i) => i.vu === `resa:${r.id}:refusee`), false);
 });

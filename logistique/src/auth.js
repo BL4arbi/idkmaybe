@@ -15,6 +15,7 @@ export const ROLES = {
   machines: ['user', 'gestionnaire'],
   vehicules: ['user', 'gestionnaire'],
   matiere: ['user', 'achat', 'gestionnaire'],
+  qhse: ['user', 'admin'],   // QHSE : « admin » = gestionnaire QHSE (stock EPI)
 };
 
 export function hubUrl() {
