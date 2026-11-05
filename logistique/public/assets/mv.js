@@ -25,11 +25,25 @@
   // ── List ───────────────────────────────────────────────
   async function home() {
     const list = await api('GET', '/vehicules');
-    app.innerHTML = `${top('Véhicules')}
+    const aConfirmer = isManager() ? await api('GET', '/vehicules/reservations/a-confirmer').catch(() => []) : [];
+    const miennes = (await api('GET', '/vehicules/reservations?moi=1').catch(() => [])).filter((r) => r.statut === 'en_attente' || r.statut === 'refusee');
+    const attente = aConfirmer.length ? `<div class="card" style="border-color:var(--warning)"><b>⏳ ${aConfirmer.length} demande${aConfirmer.length > 1 ? 's' : ''} à confirmer</b>
+        ${aConfirmer.map((r) => `<div class="small" style="margin-top:10px"><b>${esc(r.user_nom)}</b> · ${esc(r.plaque)}<br>${esc(when(r.debut))} → ${esc(when(r.fin))}${r.affaire ? '<br>' + esc(r.affaire) : ''}
+          <div class="row" style="margin-top:6px"><button class="btn small primary" data-ok="${r.id}">Confirmer</button><button class="btn small" data-ko="${r.id}">Refuser</button></div></div>`).join('')}</div>` : '';
+    const mes = miennes.length ? `<div class="card"><b>Vos demandes</b>${miennes.map((r) => `<div class="small" style="margin-top:8px">${esc(r.plaque)} · ${esc(when(r.debut))} → ${esc(when(r.fin))}<br>${r.statut === 'en_attente' ? '<span class="badge warn">En attente de confirmation</span>' : `<span class="badge bad">Refusée</span> ${esc(r.motif_refus || '')}`}</div>`).join('')}</div>` : '';
+    app.innerHTML = `${top('Véhicules')}${attente}${mes}
       <input type="search" id="q" placeholder="Plaque, modèle, personne…" autocomplete="off" aria-label="Rechercher un véhicule">
       <div id="list"></div>
       ${me.apps?.includes('stock') ? '<a class="big neutral" href="/m" style="text-align:center;text-decoration:none;margin-top:18px">📦 Aller au stock</a>' : ''}`;
     wireTop();
+    app.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('POST', `/vehicules/reservations/${b.dataset.ok}/confirmer`, {}); location.reload(); } catch (e) { L.toast(e.message, 4500); }
+    }));
+    app.querySelectorAll('[data-ko]').forEach((b) => b.addEventListener('click', async () => {
+      const why = (prompt('Raison du refus (le demandeur la verra) :') || '').trim();
+      if (!why) return;
+      try { await api('POST', `/vehicules/reservations/${b.dataset.ko}/refuser`, { motif: why }); location.reload(); } catch (e) { L.toast(e.message, 4500); }
+    }));
     const draw = () => {
       const q = document.getElementById('q').value.toLowerCase();
       const rows = list.filter((v) => `${v.plaque} ${v.modele || ''} ${v.attribution || ''}`.toLowerCase().includes(q));
@@ -73,13 +87,21 @@
         ${free && !out ? '<button class="big take" data-act="prise">Je prends le véhicule</button>' : ''}
         ${canReturn ? '<button class="big put" data-act="retour">Je rends le véhicule</button>' : ''}
         ${out && !canReturn && free ? `<button class="big neutral" data-act="prise" style="font-size:16px">${esc(out.user_nom)} est rentré : prendre le véhicule</button>` : ''}
-        ${free ? '<button class="big neutral" data-act="resa">Réserver</button>' : ''}
+        ${free ? `<button class="big neutral" data-act="resa">${isManager() ? 'Réserver' : 'Demander ce véhicule'}</button>` : ''}
         <p class="muted small" style="margin-top:18px">Prochaines réservations</p>
-        ${d.reservations.length ? d.reservations.map((r) => `<div class="card small" style="display:flex;gap:8px;align-items:center"><div class="grow"><b>${esc(r.user_nom)}</b><br>${esc(when(r.debut))} → ${esc(when(r.fin))}${r.affaire ? '<br>' + esc(r.affaire) : ''}</div>
-          ${isManager() || r.user_id === d.moi || r.created_by_id === d.moi ? `<button class="btn small" data-cancel="${r.id}">Annuler</button>` : ''}</div>`).join('') : '<p class="muted small">Aucune.</p>'}
+        ${d.reservations.length ? d.reservations.map((r) => `<div class="card small" style="display:flex;gap:8px;align-items:center"><div class="grow"><b>${esc(r.user_nom)}</b>${r.statut === 'en_attente' ? ' <span class="badge warn">⏳ en attente</span>' : ''}<br>${esc(when(r.debut))} → ${esc(when(r.fin))}${r.affaire ? '<br>' + esc(r.affaire) : ''}</div>
+          ${isManager() && r.statut === 'en_attente' ? `<button class="btn small primary" data-ok="${r.id}">Confirmer</button><button class="btn small" data-ko="${r.id}">Refuser</button>` : ''}${isManager() || r.user_id === d.moi || r.created_by_id === d.moi ? `<button class="btn small" data-cancel="${r.id}">Annuler</button>` : ''}</div>`).join('') : '<p class="muted small">Aucune.</p>'}
         <a class="big neutral" href="/m/vehicules" style="text-align:center;text-decoration:none;font-size:16px;margin-top:18px">Tous les véhicules</a>`;
       wireTop();
       app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => ({ prise: takeSheet, retour: returnSheet, resa: bookSheet }[b.dataset.act])()));
+      app.querySelectorAll('[data-ok]').forEach((b) => b.addEventListener('click', async () => {
+        try { await api('POST', `/vehicules/reservations/${b.dataset.ok}/confirmer`, {}); location.reload(); } catch (e) { L.toast(e.message, 4500); }
+      }));
+      app.querySelectorAll('[data-ko]').forEach((b) => b.addEventListener('click', async () => {
+        const why = (prompt('Raison du refus (le demandeur la verra) :') || '').trim();
+        if (!why) return;
+        try { await api('POST', `/vehicules/reservations/${b.dataset.ko}/refuser`, { motif: why }); location.reload(); } catch (e) { L.toast(e.message, 4500); }
+      }));
       app.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', async () => {
         if (!confirm('Annuler cette réservation ?')) return;
         try { await api('POST', `/vehicules/reservations/${b.dataset.cancel}/annuler`, {}); location.reload(); } catch (e) { L.toast(e.message, 4500); }
@@ -138,7 +160,7 @@
     const bookSheet = () => {
       const s = new Date(); s.setHours(s.getHours() + 1, 0, 0, 0);
       const f = new Date(s.getTime() + 8 * 3600000);
-      sheet('Réserver',
+      sheet(isManager() ? 'Réserver' : 'Demander ce véhicule',
         `<label class="f" style="margin-top:12px">Du<input type="datetime-local" id="rd" value="${toInput(s)}"></label>
          <label class="f">Au<input type="datetime-local" id="rf" value="${toInput(f)}"></label>
          <label class="f">Réservé pour<select id="rp"><option value="">Moi (${esc(me.nom)})</option></select></label>
@@ -147,9 +169,10 @@
           const rd = document.getElementById('rd').value;
           const rf = document.getElementById('rf').value;
           if (!rd || !rf) throw new Error('Indiquez le début et la fin.');
-          await api('POST', `/vehicules/${v.id}/reservations`, { debut: new Date(rd).toISOString(), fin: new Date(rf).toISOString(), affaire: document.getElementById('ra').value, pour_ref: document.getElementById('rp').value || undefined });
-          finish('Réservation enregistrée', `${v.plaque} · ${when(new Date(rd))}`);
-        }, 'put', 'Réserver');
+          const saved = await api('POST', `/vehicules/${v.id}/reservations`, { debut: new Date(rd).toISOString(), fin: new Date(rf).toISOString(), affaire: document.getElementById('ra').value, pour_ref: document.getElementById('rp').value || undefined });
+          if (saved.statut === 'en_attente') finish('Demande envoyée', 'Un gestionnaire doit la confirmer · ' + v.plaque);
+          else finish('Réservation enregistrée', `${v.plaque} · ${when(new Date(rd))}`);
+        }, 'put', isManager() ? 'Réserver' : 'Envoyer la demande');
       api('GET', '/vehicules/personnel').then((d) => {
         document.getElementById('rp')?.insertAdjacentHTML('beforeend', d.personnel.filter((p) => p.nom !== me.nom).map((p) => `<option value="${esc(p.ref)}">${esc(p.nom)}</option>`).join(''));
       }).catch(() => {});

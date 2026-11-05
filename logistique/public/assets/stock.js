@@ -12,6 +12,7 @@
   let selected = new Set();
   const filters = { q: '', emplacement: '', a_commander: false, inactifs: false };
   const isManager = () => me.role === 'gestionnaire';
+  const isBuyer = () => me.role === 'gestionnaire' || me.role === 'achat';   // Achat : commandes et fournisseurs
 
   const TYPES = { entree: 'Entrée', sortie: 'Sortie', transfert: 'Transfert', inventaire: 'Inventaire', correction: 'Correction' };
   const NEW = '__new__';
@@ -23,7 +24,7 @@
   const fourOptions = (selectedId, { create } = {}) =>
     '<option value="">— aucun —</option>' + fournisseurs.filter((f) => f.actif || f.id === selectedId).map((f) =>
       `<option value="${f.id}" ${f.id === selectedId ? 'selected' : ''}>${esc(f.nom)}</option>`).join('') +
-    (create && isManager() ? `<option value="${NEW}">＋ Créer un fournisseur…</option>` : '');
+    (create && isBuyer() ? `<option value="${NEW}">＋ Créer un fournisseur…</option>` : '');
   const fail = (e) => toast(e.message, 4500);
   const loadRefs = async () => { [emplacements, fournisseurs, unites] = await Promise.all([api('GET', '/emplacements'), api('GET', '/fournisseurs'), api('GET', '/unites')]); };
   const uniteOptions = (selected, { create } = {}) => {
@@ -448,7 +449,7 @@
     renderTabs();
     const attente = r.deja_commandes?.length ? `<div class="panel" style="margin-bottom:12px"><div style="padding:10px 12px;border-bottom:1px solid var(--border)"><b>Déjà commandé, en attente de livraison</b> <span class="muted small">${r.deja_commandes.length} article(s) : stock bas mais une commande est en route</span></div>
       <table><tbody>${r.deja_commandes.map((a) => `<tr class="click" data-code="${esc(a.code)}"><td>${esc(a.code)}</td><td><b>${esc(a.nom)}</b></td><td class="num">${num(a.total)} ${esc(a.unite)} en stock</td><td class="num"><span class="badge info">${num(a.en_commande)} ${esc(a.unite)} attendus</span></td></tr>`).join('')}</tbody></table></div>` : '';
-    const bar = isManager() && r.groupes.length ? '<div class="toolbar"><button class="btn primary" id="mk">Créer les bons de commande</button><span class="muted small">Un brouillon par fournisseur, avec les quantités habituelles ; vous validez ensuite.</span></div>' : '';
+    const bar = isBuyer() && r.groupes.length ? '<div class="toolbar"><button class="btn primary" id="mk">Créer les bons de commande</button><span class="muted small">Un brouillon par fournisseur, avec les quantités habituelles ; vous validez ensuite.</span></div>' : '';
     view.innerHTML = bar + (r.groupes.length ? r.groupes.map((g) => `
       <div class="panel" style="margin-bottom:12px"><div style="padding:10px 12px;border-bottom:1px solid var(--border)"><b>${esc(g.fournisseur)}</b> <span class="muted small">${g.articles.length} article(s)</span></div>
       <table><thead><tr><th>Code</th><th>Article</th><th>Réf.</th><th class="num">En stock</th><th class="num">Seuil</th><th class="num">Quantité habituelle</th></tr></thead><tbody>
@@ -480,7 +481,7 @@
         <select id="cs">${[['ouvertes', 'Commandes en cours'], ['', 'Toutes'], ['brouillon', 'Brouillons'], ['envoyee', 'Envoyées'], ['partielle', 'Reçues en partie'], ['recue', 'Reçues'], ['annulee', 'Annulées']]
           .map(([v, n]) => `<option value="${v}" ${v === cmdFilter ? 'selected' : ''}>${n}</option>`).join('')}</select>
         <span class="grow"></span>
-        ${isManager() ? '<button class="btn" id="cexp">Export Excel</button><button class="btn" id="gen">Créer les bons depuis « À commander »</button><button class="btn primary" id="new">Nouvelle commande</button>' : ''}
+        ${isBuyer() ? '<button class="btn" id="cexp">Export Excel</button><button class="btn" id="gen">Créer les bons depuis « À commander »</button><button class="btn primary" id="new">Nouvelle commande</button>' : ''}
       </div><div class="panel" id="clist"></div>`;
     const load = async () => {
       const rows = await api('GET', '/commandes?statut=' + encodeURIComponent(cmdFilter));
@@ -536,7 +537,7 @@
     const open = ['brouillon', 'envoyee', 'partielle'].includes(c.statut);
     const draft = c.statut === 'brouillon';
     const waiting = ['envoyee', 'partielle'].includes(c.statut);
-    const mgr = isManager();
+    const mgr = isBuyer();
     const reload = () => commandeModal(code);
     const m = openModal(`
       <div class="row" style="justify-content:space-between;flex-wrap:nowrap;align-items:flex-start">
@@ -690,10 +691,10 @@
   // ── Fournisseurs ───────────────────────────────────────
   async function fournisseursTab() {
     await loadRefs();
-    view.innerHTML = `${isManager() ? '<div class="toolbar"><button class="btn primary" id="add">Nouveau fournisseur</button></div>' : ''}
+    view.innerHTML = `${isBuyer() ? '<div class="toolbar"><button class="btn primary" id="add">Nouveau fournisseur</button></div>' : ''}
       <div class="panel">${fournisseurs.length ? `<table><thead><tr><th>Nom</th><th>Lien</th><th>Contact</th><th>Email</th><th>Téléphone</th><th></th></tr></thead><tbody>
       ${fournisseurs.map((f) => `<tr><td><b>${esc(f.nom)}</b>${f.actif ? '' : ' <span class="badge off">désactivé</span>'}</td><td>${safeLink(f.lien) ? `<a href="${esc(f.lien)}" target="_blank" rel="noopener">${esc(f.lien.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>` : ''}</td><td>${esc(f.contact || '')}</td><td>${esc(f.email || '')}</td><td>${esc(f.tel || '')}</td>
-        <td>${isManager() ? `<button class="btn small" data-f="${f.id}">Modifier</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun fournisseur.</div>'}</div>`;
+        <td>${isBuyer() ? `<button class="btn small" data-f="${f.id}">Modifier</button>` : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Aucun fournisseur.</div>'}</div>`;
     const form = (f) => {
       const m = openModal(`<h2>${f ? 'Modifier' : 'Nouveau'} fournisseur</h2>
         <label class="f">Nom *<input id="nom" value="${esc(f?.nom || '')}"></label><label class="f">Contact<input id="contact" value="${esc(f?.contact || '')}"></label>

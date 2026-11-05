@@ -5,6 +5,7 @@ const appsView = {
     const apps = session.apps;
     container.append(
       el('h1', {}, `Bonjour ${session.user.full_name.split(' ')[0]}`),
+      el('div', { id: 'notif-banner' }),
       el('div', { id: 'parc-banner' }),
       el('p', { class: 'muted' }, apps.length
         ? 'Vos applications :'
@@ -19,5 +20,6 @@ const appsView = {
         el('div', { class: 'tile-desc' }, a.description || ''),
         badge(ROLE_LABELS[a.role] || a.role)))));
     parcAlerts.paint();
+    notifs.paint();
   },
 };

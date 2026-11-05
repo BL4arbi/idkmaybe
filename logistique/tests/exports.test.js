@@ -37,7 +37,7 @@ test('export Excel des véhicules : parc avec alertes, utilisations, réservatio
   const use = rowsOf(wb.getWorksheet('Utilisations')).find((x) => x[0] === plaque);
   assert.equal(use[1], usr.nom);
   assert.equal(use[6], 30, '150 − 120 = 30 km');
-  assert.ok(rowsOf(wb.getWorksheet('Réservations')).some((x) => x[0] === plaque && x[6] === 'active'));
+  assert.ok(rowsOf(wb.getWorksheet('Réservations')).some((x) => x[0] === plaque && x[6] === 'en attente'));
 });
 
 test('export Excel des commandes : commandes et lignes avec le reçu et le reste ; gestionnaire seulement', async () => {

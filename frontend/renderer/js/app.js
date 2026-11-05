@@ -140,6 +140,7 @@ const app = {
     this.buildNav();
     this.go('home');
     parcAlerts.start(session);
+    notifs.start(session);
 
     // The main process opens the apps for this person only, with their role.
     await window.hub.setIdentity({
@@ -164,6 +165,7 @@ const app = {
   async logout(message) {
     api.token = null;
     parcAlerts.stop();
+    notifs.stop();
     this.session = null;
     this.current = null;
     closeAllModals();

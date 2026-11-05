@@ -288,7 +288,7 @@ router.get('/export.xlsx', manager, wrap(async (_req, res) => {
   ];
   const rs = await pool.query(`SELECT r.*, v.plaque FROM vehicule_reservations r JOIN vehicules v ON v.id = r.vehicule_id ORDER BY r.debut DESC LIMIT 20000`);
   for (const r of rs.rows) {
-    s3.addRow({ plaque: r.plaque, pour: r.user_nom, du: new Date(r.debut), au: new Date(r.fin), aff: r.affaire, motif: r.motif, statut: r.statut === 'active' ? 'active' : 'annulée', par: r.created_by_nom });
+    s3.addRow({ plaque: r.plaque, pour: r.user_nom, du: new Date(r.debut), au: new Date(r.fin), aff: r.affaire, motif: r.motif, statut: { active: 'confirmée', en_attente: 'en attente', refusee: 'refusée' }[r.statut] || 'annulée', par: r.created_by_nom });
   }
   s3.getColumn('du').numFmt = 'dd/mm/yyyy hh:mm';
   s3.getColumn('au').numFmt = 'dd/mm/yyyy hh:mm';
@@ -304,8 +304,11 @@ const RESA_SQL = `
   SELECT r.*, v.code AS vehicule_code, v.plaque, v.modele
     FROM vehicule_reservations r JOIN vehicules v ON v.id = r.vehicule_id`;
 
+// Le planning montre les réservations confirmées ET celles en attente (elles bloquent le créneau).
+// Avec moi=1, on voit aussi ses demandes refusées des 14 derniers jours (la raison est affichée).
 router.get('/reservations', user, wrap(async (req, res) => {
-  const where = ["r.statut = 'active'"];
+  const moi = req.query.moi === '1';
+  const where = [moi ? "(r.statut IN ('active', 'en_attente') OR (r.statut = 'refusee' AND r.decide_at > now() - interval '14 days'))" : "r.statut IN ('active', 'en_attente')"];
   const params = [];
   const du = req.query.du ? new Date(String(req.query.du)) : null;
   const au = req.query.au ? new Date(String(req.query.au)) : null;
@@ -336,9 +339,9 @@ async function lockedVehicle(client, id) {
 async function assertFree(client, vehiculeId, slot, ignoreId = null) {
   const { rows } = await client.query(
     `SELECT user_nom, debut, fin FROM vehicule_reservations
-      WHERE vehicule_id = $1 AND statut = 'active' AND debut < $3 AND fin > $2 AND id <> COALESCE($4, 0) ORDER BY debut LIMIT 1`,
+      WHERE vehicule_id = $1 AND statut IN ('active', 'en_attente') AND debut < $3 AND fin > $2 AND id <> COALESCE($4, 0) ORDER BY debut LIMIT 1`,
     [vehiculeId, slot.debut, slot.fin, ignoreId]);
-  if (rows[0]) throw new HttpError(409, `Déjà réservé par ${rows[0].user_nom} du ${fmtDate(rows[0].debut)} au ${fmtDate(rows[0].fin)}.`);
+  if (rows[0]) throw new HttpError(409, `Déjà réservé (ou demandé) par ${rows[0].user_nom} du ${fmtDate(rows[0].debut)} au ${fmtDate(rows[0].fin)}.`);
 }
 
 router.post('/:id(\\d+)/reservations', user, wrap(async (req, res) => {
@@ -357,6 +360,8 @@ router.post('/:id(\\d+)/reservations', user, wrap(async (req, res) => {
   } else if (req.user.role === 'gestionnaire' && clean(b.pour)) {
     pour = clean(b.pour); pourId = null;
   }
+  // Un gestionnaire réserve directement ; la demande de tout autre utilisateur attend sa confirmation.
+  const statut = req.user.role === 'gestionnaire' ? 'active' : 'en_attente';
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -365,10 +370,10 @@ router.post('/:id(\\d+)/reservations', user, wrap(async (req, res) => {
     if (new Date(slot.fin) < new Date()) throw new HttpError(400, 'Cette période est déjà passée.');
     await assertFree(client, v.id, slot);
     const { rows } = await client.query(
-      `INSERT INTO vehicule_reservations (vehicule_id, user_id, user_nom, debut, fin, affaire, motif, created_by_id, created_by_nom)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-      [v.id, pourId, pour, slot.debut, slot.fin, clean(b.affaire), clean(b.motif), req.user.id, req.user.nom]);
-    await logHistory(client, { entite: 'vehicule', id: v.id, action: 'reservation', changes: { reservation: { de: null, vers: `${pour} · ${fmtDate(slot.debut)} → ${fmtDate(slot.fin)}` } }, user: req.user });
+      `INSERT INTO vehicule_reservations (vehicule_id, user_id, user_nom, debut, fin, affaire, motif, created_by_id, created_by_nom, statut, decide_par_nom, decide_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+      [v.id, pourId, pour, slot.debut, slot.fin, clean(b.affaire), clean(b.motif), req.user.id, req.user.nom, statut, statut === 'active' ? req.user.nom : null, statut === 'active' ? new Date().toISOString() : null]);
+    await logHistory(client, { entite: 'vehicule', id: v.id, action: 'reservation', changes: { [statut === 'active' ? 'reservation' : 'reservation_demandee']: { de: null, vers: `${pour} · ${fmtDate(slot.debut)} → ${fmtDate(slot.fin)}` } }, user: req.user });
     await client.query('COMMIT');
     res.status(201).json(rows[0]);
   } catch (err) {
@@ -383,7 +388,7 @@ async function ownResa(client, id, u) {
   const { rows } = await client.query('SELECT * FROM vehicule_reservations WHERE id = $1 FOR UPDATE', [Number(id)]);
   const r = rows[0];
   if (!r) throw new HttpError(404, 'Réservation introuvable');
-  if (r.statut !== 'active') throw new HttpError(409, 'Cette réservation est annulée.');
+  if (!['active', 'en_attente'].includes(r.statut)) throw new HttpError(409, r.statut === 'refusee' ? 'Cette demande a été refusée.' : 'Cette réservation est annulée.');
   if (u.role !== 'gestionnaire' && r.created_by_id !== u.id && r.user_id !== u.id) {
     throw new HttpError(403, `Cette réservation est au nom de ${r.user_nom} : seul lui (ou un gestionnaire) peut la modifier.`);
   }
@@ -403,9 +408,12 @@ router.patch('/reservations/:rid(\\d+)', user, wrap(async (req, res) => {
     }
     const slot = parseSlot({ debut: b.debut ?? r.debut, fin: b.fin ?? r.fin });
     await assertFree(client, r.vehicule_id, slot, r.id);
+    // Changer les dates d'une réservation confirmée la remet en attente (sauf pour un gestionnaire).
+    const moved = new Date(slot.debut).getTime() !== new Date(r.debut).getTime() || new Date(slot.fin).getTime() !== new Date(r.fin).getTime();
+    const back = r.statut === 'active' && moved && req.user.role !== 'gestionnaire';
     const { rows } = await client.query(
-      `UPDATE vehicule_reservations SET debut = $1, fin = $2, affaire = $3, motif = $4, version = version + 1 WHERE id = $5 RETURNING *`,
-      [slot.debut, slot.fin, 'affaire' in b ? clean(b.affaire) : r.affaire, 'motif' in b ? clean(b.motif) : r.motif, r.id]);
+      `UPDATE vehicule_reservations SET debut = $1, fin = $2, affaire = $3, motif = $4, statut = $6, version = version + 1 WHERE id = $5 RETURNING *`,
+      [slot.debut, slot.fin, 'affaire' in b ? clean(b.affaire) : r.affaire, 'motif' in b ? clean(b.motif) : r.motif, r.id, back ? 'en_attente' : r.statut]);
     await logHistory(client, { entite: 'vehicule', id: r.vehicule_id, action: 'reservation', changes: { reservation: { de: `${fmtDate(r.debut)} → ${fmtDate(r.fin)}`, vers: `${fmtDate(slot.debut)} → ${fmtDate(slot.fin)}` } }, user: req.user });
     await client.query('COMMIT');
     res.json(rows[0]);
@@ -416,6 +424,43 @@ router.patch('/reservations/:rid(\\d+)', user, wrap(async (req, res) => {
     client.release();
   }
 }));
+
+// À confirmer : la file d'attente du gestionnaire (les plus anciennes demandes d'abord).
+router.get('/reservations/a-confirmer', manager, wrap(async (_req, res) => {
+  const { rows } = await pool.query(`${RESA_SQL} WHERE r.statut = 'en_attente' AND r.fin > now() ORDER BY r.created_at LIMIT 200`);
+  res.json(rows);
+}));
+
+async function decide(req, res, statut) {
+  const motif = clean((req.body || {}).motif);
+  if (statut === 'refusee' && !motif) throw new HttpError(400, 'Indiquez la raison du refus : le demandeur la verra.');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: found } = await client.query('SELECT * FROM vehicule_reservations WHERE id = $1 FOR UPDATE', [Number(req.params.rid)]);
+    const r = found[0];
+    if (!r) throw new HttpError(404, 'Réservation introuvable');
+    if (r.statut !== 'en_attente') throw new HttpError(409, r.statut === 'active' ? 'Cette réservation est déjà confirmée.' : `Cette demande est déjà « ${r.statut === 'refusee' ? 'refusée' : 'annulée'} ».`);
+    const v = await lockedVehicle(client, r.vehicule_id);
+    if (statut === 'active') {
+      if (!v.actif || v.etat !== 'disponible') throw new HttpError(409, `Ce véhicule n’est plus réservable (${v.actif ? v.etat.replace('_', ' ') : 'retiré du parc'}) : refusez la demande en expliquant pourquoi.`);
+      if (new Date(r.fin) < new Date()) throw new HttpError(409, 'Cette période est déjà passée : refusez la demande.');
+    }
+    await client.query(
+      `UPDATE vehicule_reservations SET statut = $1, decide_par_nom = $2, decide_at = now(), motif_refus = $3, version = version + 1 WHERE id = $4`,
+      [statut, req.user.nom, statut === 'refusee' ? motif : null, r.id]);
+    await logHistory(client, { entite: 'vehicule', id: r.vehicule_id, action: 'reservation', changes: { [statut === 'active' ? 'reservation_confirmee' : 'reservation_refusee']: { de: `${r.user_nom} · ${fmtDate(r.debut)} → ${fmtDate(r.fin)}`, vers: statut === 'refusee' ? motif : null } }, user: req.user });
+    await client.query('COMMIT');
+    res.json({ ok: true, statut });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+router.post('/reservations/:rid(\\d+)/confirmer', manager, wrap((req, res) => decide(req, res, 'active')));
+router.post('/reservations/:rid(\\d+)/refuser', manager, wrap((req, res) => decide(req, res, 'refusee')));
 
 router.post('/reservations/:rid(\\d+)/annuler', user, wrap(async (req, res) => {
   const client = await pool.connect();
@@ -461,7 +506,7 @@ router.post('/:id(\\d+)/prise', user, wrap(async (req, res) => {
     if (!forcer) {
       const soon = (await client.query(
         `SELECT user_nom, debut, fin FROM vehicule_reservations
-          WHERE vehicule_id = $1 AND statut = 'active' AND debut < now() + interval '1 hour' AND fin > now()
+          WHERE vehicule_id = $1 AND statut IN ('active', 'en_attente') AND debut < now() + interval '1 hour' AND fin > now()
             AND COALESCE(user_id, 0) <> $2 AND user_nom <> $3 ORDER BY debut LIMIT 1`, [v.id, req.user.id, req.user.nom])).rows[0];
       if (soon) {
         const e = new HttpError(409, `Réservé par ${soon.user_nom} du ${fmtDate(soon.debut)} au ${fmtDate(soon.fin)}. Le prendre quand même ?`);
@@ -558,7 +603,7 @@ router.get('/:code', user, wrap(async (req, res) => {
     `SELECT id, user_nom, debut, fin, km_debut, km_fin, affaire, commentaire, source, cloture_par_nom, cloture_note
        FROM vehicule_usages WHERE vehicule_id = $1 ORDER BY debut DESC LIMIT 30`, [v.id]);
   const resas = await pool.query(
-    `${RESA_SQL} WHERE r.vehicule_id = $1 AND r.statut = 'active' AND r.fin > now() ORDER BY r.debut LIMIT 30`, [v.id]);
+    `${RESA_SQL} WHERE r.vehicule_id = $1 AND r.statut IN ('active', 'en_attente') AND r.fin > now() ORDER BY r.debut LIMIT 30`, [v.id]);
   res.json({ vehicule: withEcheances([v], req.user.role)[0], usages: usages.rows, reservations: resas.rows, moi: req.user.id });
 }));
 

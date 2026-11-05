@@ -11,10 +11,10 @@ const cache = new Map(); // token -> { until, identity | null }
 
 // Roles of each app, weakest first (must match the Hub's schema.sql).
 export const ROLES = {
-  stock: ['user', 'gestionnaire'],
+  stock: ['user', 'achat', 'gestionnaire'],
   machines: ['user', 'gestionnaire'],
   vehicules: ['user', 'gestionnaire'],
-  matiere: ['user', 'gestionnaire'],
+  matiere: ['user', 'achat', 'gestionnaire'],
 };
 
 export function hubUrl() {

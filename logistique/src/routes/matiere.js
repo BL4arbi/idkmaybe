@@ -12,10 +12,12 @@ import { logHistory, historyOf, updateRecord } from '../services/modifs.js';
 const router = Router();
 const user = requireApp('matiere', 'user');
 const manager = requireApp('matiere', 'gestionnaire');
+const buyer = requireApp('matiere', 'achat');   // Achat (et gestionnaire) : traite les demandes, passe les commandes
 const clean = (v) => (v === undefined || v === null ? null : String(v).trim() || null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const round3 = (n) => Math.round(n * 1000) / 1000;
 const isMgr = (u) => u.role === 'gestionnaire';
+const isBuyer = (u) => u.role === 'gestionnaire' || u.role === 'achat';
 
 const statutOf = (restante, mini) => (restante <= 0 ? 'epuise' : mini > 0 && restante < mini ? 'chute' : 'stock');
 
@@ -37,7 +39,7 @@ const MATIERE_SQL = `
     LEFT JOIN (SELECT matiere_id, count(*) AS nb FROM matiere_demandes
                 WHERE statut IN ('demandee', 'validee', 'commandee') AND matiere_id IS NOT NULL GROUP BY matiere_id) d ON d.matiere_id = m.id`;
 
-const hidePrix = (u) => (m) => (isMgr(u) ? m : { ...m, fournisseurs: m.fournisseurs.map(({ prix, ...f }) => f) });
+const hidePrix = (u) => (m) => (isBuyer(u) ? m : { ...m, fournisseurs: m.fournisseurs.map(({ prix, ...f }) => f) });
 
 router.get('/matieres', user, wrap(async (req, res) => {
   const q = clean(req.query.q);
@@ -342,7 +344,7 @@ const OUVERTES = ['demandee', 'validee', 'commandee'];
 router.get('/demandes', user, wrap(async (req, res) => {
   const params = [];
   const where = [];
-  if (!isMgr(req.user)) { params.push(req.user.id); where.push(`d.demandeur_id = $${params.length}`); }
+  if (!isBuyer(req.user)) { params.push(req.user.id); where.push(`d.demandeur_id = $${params.length}`); }
   if (req.query.ouvertes === '1') where.push(`d.statut IN ('demandee','validee','commandee')`);
   else if (req.query.statut) { params.push(String(req.query.statut)); where.push(`d.statut = $${params.length}`); }
   const { rows } = await pool.query(`${DEMANDE_SQL} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY (d.statut IN ('demandee','validee','commandee')) DESC, d.urgence = 'urgente' DESC, d.created_at DESC LIMIT 500`, params);
@@ -388,9 +390,10 @@ async function lockedDemande(client, id) {
 async function setStatut(client, d, statut, user, extra = {}) {
   await client.query(
     `UPDATE matiere_demandes SET statut = $1, fournisseur_id = COALESCE($2, fournisseur_id), reponse = COALESCE($3, reponse), traite_par_nom = $4,
+            date_attendue = COALESCE($8::date, date_attendue), reference = COALESCE($9, reference),
             version = version + 1, updated_at = now(), updated_by_id = $5, updated_by_nom = $6 WHERE id = $7`,
-    [statut, extra.fournisseur_id ?? null, extra.reponse ?? null, user.nom, user.id, user.nom, d.id]);
-  await logHistory(client, { entite: 'demande', id: d.id, action: 'modification', changes: { statut: { de: d.statut, vers: statut }, ...(extra.reponse ? { reponse: { de: null, vers: extra.reponse } } : {}) }, user });
+    [statut, extra.fournisseur_id ?? null, extra.reponse ?? null, user.nom, user.id, user.nom, d.id, extra.date_attendue ?? null, extra.reference ?? null]);
+  await logHistory(client, { entite: 'demande', id: d.id, action: 'modification', changes: { statut: { de: d.statut, vers: statut }, ...(extra.reponse ? { reponse: { de: null, vers: extra.reponse } } : {}), ...(extra.date_attendue ? { date_attendue: { de: d.date_attendue, vers: extra.date_attendue } } : {}), ...(extra.reference ? { reference: { de: d.reference, vers: extra.reference } } : {}) }, user });
 }
 
 const FLOW = {
@@ -399,11 +402,13 @@ const FLOW = {
   refuser: { de: ['demandee', 'validee', 'commandee'], vers: 'refusee' },
 };
 
-router.post('/demandes/:id(\\d+)/traiter', manager, wrap(async (req, res) => {
+router.post('/demandes/:id(\\d+)/traiter', buyer, wrap(async (req, res) => {
   const b = req.body || {};
   const step = FLOW[b.action];
   if (!step) throw new HttpError(400, 'Action inconnue (valider, commander, refuser).');
   const reponse = clean(b.reponse);
+  const dateAttendue = clean(b.date_attendue);
+  if (dateAttendue && !/^\d{4}-\d{2}-\d{2}$/.test(dateAttendue)) throw new HttpError(400, 'Délai de livraison : date invalide.');
   if (b.action === 'refuser' && !reponse) throw new HttpError(400, 'Indiquez la raison du refus : le demandeur la verra.');
   const client = await pool.connect();
   try {
@@ -411,7 +416,7 @@ router.post('/demandes/:id(\\d+)/traiter', manager, wrap(async (req, res) => {
     const d = await lockedDemande(client, req.params.id);
     if (b.version != null && b.version !== '' && Number(b.version) !== d.version) throw new HttpError(409, `Cette demande vient d’être modifiée par ${d.updated_by_nom || 'quelqu’un d’autre'}. Rechargez la liste.`);
     if (!step.de.includes(d.statut)) throw new HttpError(409, `Cette demande est déjà « ${d.statut} » : action impossible.`);
-    await setStatut(client, d, step.vers, req.user, { fournisseur_id: b.fournisseur_id ? Number(b.fournisseur_id) : null, reponse });
+    await setStatut(client, d, step.vers, req.user, { fournisseur_id: b.fournisseur_id ? Number(b.fournisseur_id) : null, reponse, date_attendue: b.action === 'refuser' ? null : dateAttendue, reference: b.action === 'refuser' ? null : clean(b.reference) });
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -428,9 +433,9 @@ router.post('/demandes/:id(\\d+)/annuler', user, wrap(async (req, res) => {
   try {
     await client.query('BEGIN');
     const d = await lockedDemande(client, req.params.id);
-    if (!isMgr(req.user) && d.demandeur_id !== req.user.id) throw new HttpError(403, `Cette demande est au nom de ${d.demandeur_nom} : seul lui (ou un gestionnaire) peut l’annuler.`);
+    if (!isBuyer(req.user) && d.demandeur_id !== req.user.id) throw new HttpError(403, `Cette demande est au nom de ${d.demandeur_nom} : seul lui (ou le service Achat) peut l’annuler.`);
     if (!OUVERTES.includes(d.statut)) throw new HttpError(409, `Cette demande est déjà « ${d.statut} ».`);
-    if (!isMgr(req.user) && d.statut === 'commandee') throw new HttpError(409, 'La commande est déjà passée : demandez au gestionnaire de l’annuler.');
+    if (!isBuyer(req.user) && d.statut === 'commandee') throw new HttpError(409, 'La commande est déjà passée : demandez au service Achat de l’annuler.');
     await setStatut(client, d, 'annulee', req.user, {});
     await client.query('COMMIT');
   } catch (err) {
@@ -443,7 +448,7 @@ router.post('/demandes/:id(\\d+)/annuler', user, wrap(async (req, res) => {
 }));
 
 // La matière est arrivée : on crée les morceaux (avec emplacement, n° de coulée…) et la demande est soldée.
-router.post('/demandes/:id(\\d+)/recevoir', manager, wrap(async (req, res) => {
+router.post('/demandes/:id(\\d+)/recevoir', buyer, wrap(async (req, res) => {
   const b = req.body || {};
   const lots = Array.isArray(b.pieces) ? b.pieces : [];
   if (!lots.length) throw new HttpError(400, 'Indiquez ce qui est arrivé (au moins un morceau).');
@@ -470,7 +475,7 @@ router.post('/demandes/:id(\\d+)/recevoir', manager, wrap(async (req, res) => {
 
 // ── Résumé (bandeau de la page) ──────────────────────────
 router.get('/resume', user, wrap(async (req, res) => {
-  const mgr = isMgr(req.user);
+  const mgr = isBuyer(req.user);
   const [{ rows: a }, { rows: d }, { rows: m }] = await Promise.all([
     pool.query(`SELECT count(*)::int AS n FROM matieres m LEFT JOIN (SELECT matiere_id, sum(quantite_restante) AS total FROM matiere_pieces WHERE statut <> 'epuise' GROUP BY matiere_id) t ON t.matiere_id = m.id
                  WHERE m.actif AND m.stock_mini > 0 AND COALESCE(t.total, 0) <= m.stock_mini`),

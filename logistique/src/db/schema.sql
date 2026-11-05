@@ -242,6 +242,16 @@ CREATE TABLE IF NOT EXISTS vehicule_reservations (
 );
 CREATE INDEX IF NOT EXISTS vehicule_resa_idx ON vehicule_reservations (vehicule_id, debut) WHERE statut = 'active';
 
+-- Confirmation : la demande d'un utilisateur reste « en_attente » (elle bloque déjà le créneau) jusqu'à
+-- ce qu'un gestionnaire la confirme (« active ») ou la refuse (« refusee », avec la raison).
+ALTER TABLE vehicule_reservations DROP CONSTRAINT IF EXISTS vehicule_reservations_statut_check;
+ALTER TABLE vehicule_reservations ADD CONSTRAINT vehicule_reservations_statut_check
+  CHECK (statut IN ('en_attente', 'active', 'refusee', 'annulee'));
+ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS decide_par_nom TEXT;
+ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS decide_at TIMESTAMPTZ;
+ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS motif_refus TEXT;
+CREATE INDEX IF NOT EXISTS vehicule_resa_attente_idx ON vehicule_reservations (created_at) WHERE statut = 'en_attente';
+
 -- ═══ Stock matière (matière brute) ════════════════════════════════════════
 -- Catalogue des matières (la liste grandit à chaque ajout), les morceaux réels (barre, tôle…)
 -- avec ce qu'il reste, chaque retrait tracé, et les demandes des utilisateurs.
@@ -304,6 +314,9 @@ CREATE TABLE IF NOT EXISTS matiere_demandes (
 );
 CREATE INDEX IF NOT EXISTS matiere_demandes_statut_idx ON matiere_demandes (statut);
 CREATE INDEX IF NOT EXISTS matiere_demandes_demandeur_idx ON matiere_demandes (demandeur_id);
+-- Réponse du service Achat : délai de livraison annoncé et n° de commande chez le fournisseur.
+ALTER TABLE matiere_demandes ADD COLUMN IF NOT EXISTS date_attendue DATE;
+ALTER TABLE matiere_demandes ADD COLUMN IF NOT EXISTS reference TEXT;
 
 CREATE TABLE IF NOT EXISTS matiere_pieces (
   id                SERIAL PRIMARY KEY,

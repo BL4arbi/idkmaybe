@@ -444,3 +444,20 @@ service sur 134, release du Hub (la tuile « Stock » n'apparaît qu'après).
 - Tests : `npm test` (41) ; navigateur : `e2e-matiere.mjs` (pile locale seulement).
 - Mise en service : app `matiere` dans `schema.sql` du Hub → INSTALLER.bat, puis donner l'accès « Stock matière » ; nouvelle release du Hub
   (tuile + `main.js` / `apps/index.js` + icône `asset/apps/matiere.png`, copie provisoire de l'icône Stock).
+
+## 17. Confirmation des réservations, rôle Achat, notifications
+- **Véhicules** : une demande d'un utilisateur est `en_attente` (elle **bloque déjà le créneau**) jusqu'à ce qu'un gestionnaire la
+  confirme (`active`) ou la refuse (`refusee`, raison obligatoire, visible du demandeur 14 jours). Un gestionnaire réserve
+  directement (`active`). Changer les dates d'une réservation confirmée la remet en attente (sauf par un gestionnaire).
+  Routes : `GET /vehicules/reservations/a-confirmer`, `POST …/reservations/:id/confirmer|refuser`. Planning : barres hachurées ⏳,
+  panneau « à confirmer » (bureau + téléphone). La prise d'un véhicule avertit aussi si une demande en attente commence dans l'heure.
+- **Rôle `achat`** (Hub : `stock` et `matiere` = `user` < `achat` < `gestionnaire`, `ROLES` de `logistique/src/auth.js` et `schema.sql` du Hub) :
+  traite les demandes de matière (`traiter`, `recevoir`, annulation) avec **délai de livraison** (`date_attendue`), **n° de commande**
+  (`reference`) et fournisseur ; gère les commandes fournisseurs du Stock et les fournisseurs ; voit les prix. Le gestionnaire garde tout.
+  Achat ne crée ni articles ni matières (gestionnaire).
+- **Notifications** : `GET /api/notifications` (lecture seule) → à confirmer (gestionnaire Véhicules), demandes à traiter (Achat /
+  gestionnaire Matière), commandes en retard (Stock), et la réponse à SES demandes (3 jours). Hub : `frontend/renderer/js/notifications.js`
+  (bandeau d'accueil, pastilles du menu, notification bureau quand du travail arrive), IPC `logistique:notifications`.
+- Tests : `npm test` (47, dont `validation.test.js`) ; navigateur : `e2e-validation.mjs` (pile locale seulement).
+- Mise en service : INSTALLER.bat (schéma Hub avec `achat` + serveur logistique), release du Hub, puis donner le rôle « Achat »
+  dans Administration > Utilisateurs et accès.

@@ -160,3 +160,5 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .cal-bar { position: absolute; top: 7px; bottom: 7px; background: var(--info); color: #fff; border-radius: 6px; padding: 0 6px; font-size: 11px; line-height: 30px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
 .cal-bar.mine { background: var(--accent); }
 .cal-bar:hover { filter: brightness(1.1); }
+.cal-bar.pending { background: repeating-linear-gradient(45deg, var(--info), var(--info) 6px, rgba(255, 255, 255, .28) 6px, rgba(255, 255, 255, .28) 12px); border: 1px dashed rgba(0, 0, 0, .45); }
+.cal-bar.mine.pending { background: repeating-linear-gradient(45deg, var(--accent), var(--accent) 6px, rgba(255, 255, 255, .28) 6px, rgba(255, 255, 255, .28) 12px); }

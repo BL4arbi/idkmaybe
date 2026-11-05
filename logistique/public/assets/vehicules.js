@@ -8,6 +8,7 @@
   let vehicules = [];
   let tab = 'planning';
   let alertCount = 0;
+  let pendingCount = 0;   // réservations à confirmer (gestionnaire)
   const isManager = () => me.role === 'gestionnaire';
   const fail = (e) => toast(e.message, 4500);
   const ETAT = { disponible: ['Disponible', 'ok'], en_maintenance: ['En maintenance', 'warn'], hors_service: ['Hors service', 'off'] };
@@ -46,10 +47,22 @@
     });
   }
 
+  function askText(title, label, okLabel = 'Valider') {
+    return new Promise((resolve) => {
+      const { box, done } = layer(`<h2>${esc(title)}</h2><label class="f">${esc(label)}<input id="t" autocomplete="off"></label><p class="err" id="err"></p><div class="row"><button class="btn primary" id="ok">${esc(okLabel)}</button><button class="btn" id="no">Annuler</button></div>`);
+      const input = box.querySelector('#t');
+      input.focus();
+      const go = () => { if (!input.value.trim()) { box.querySelector('#err').textContent = 'Ce champ est obligatoire.'; return; } done(); resolve(input.value.trim()); };
+      box.querySelector('#ok').onclick = go;
+      input.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+      box.querySelector('#no').onclick = () => { done(); resolve(null); };
+    });
+  }
+
   // ── Tabs ───────────────────────────────────────────────
   function renderTabs() {
     const tabs = [['planning', 'Planning'], ['parc', 'Parc'], ...(isManager() ? [['rappels', 'Rappels']] : [])];
-    tabsEl.innerHTML = tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${n}${k === 'rappels' && alertCount ? `<span class="badge bad">${alertCount}</span>` : ''}</button>`).join('');
+    tabsEl.innerHTML = tabs.map(([k, n]) => `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${n}${k === 'rappels' && alertCount ? `<span class="badge bad">${alertCount}</span>` : ''}${k === 'planning' && pendingCount ? `<span class="badge warn" title="Réservations à confirmer">${pendingCount}</span>` : ''}</button>`).join('');
   }
   tabsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; show(); } });
   // Refreshes run one after the other, each on the tab chosen at that moment: a slow answer for the
@@ -81,11 +94,23 @@
     const from = cal.start;
     const to = addDays(from, cal.span);
     const resas = await api('GET', `/vehicules/reservations?du=${encodeURIComponent(from.toISOString())}&au=${encodeURIComponent(to.toISOString())}`);
+    const aConfirmer = isManager() ? await api('GET', '/vehicules/reservations/a-confirmer') : [];
+    const miennes = (await api('GET', `/vehicules/reservations?moi=1&du=${encodeURIComponent(new Date(Date.now() - 14 * 86400000).toISOString())}`)).filter((r) => r.statut === 'en_attente' || r.statut === 'refusee');
+    pendingCount = aConfirmer.length;
+    renderTabs();
+    const panelAttente = aConfirmer.length ? `<div class="panel" style="padding:12px;margin-bottom:12px;border-left:4px solid var(--warning)"><b>⏳ ${aConfirmer.length} demande${aConfirmer.length > 1 ? 's' : ''} de réservation à confirmer</b>
+        <table style="margin-top:8px"><tbody>${aConfirmer.map((r) => `<tr><td><b>${esc(r.user_nom)}</b><div class="muted small">demandé par ${esc(r.created_by_nom || r.user_nom)} le ${esc(date(r.created_at))}</div></td>
+          <td class="small"><b>${esc(r.plaque)}</b> ${esc(r.modele || '')}<div>${esc(when(r.debut))} → ${esc(when(r.fin))}</div></td><td class="small">${esc(r.affaire || '')}${r.motif ? '<div class="muted">' + esc(r.motif) + '</div>' : ''}</td>
+          <td style="text-align:right;white-space:nowrap"><button class="btn small primary" data-ok="${r.id}">Confirmer</button> <button class="btn small" data-ko="${r.id}">Refuser</button></td></tr>`).join('')}</tbody></table></div>` : '';
+    const panelMiennes = miennes.length ? `<div class="panel" style="padding:12px;margin-bottom:12px"><b>Vos demandes</b>
+        <table style="margin-top:8px"><tbody>${miennes.map((r) => `<tr><td class="small"><b>${esc(r.plaque)}</b> ${esc(r.modele || '')}<div>${esc(when(r.debut))} → ${esc(when(r.fin))}</div></td>
+          <td>${r.statut === 'en_attente' ? '<span class="badge warn">En attente de confirmation</span>' : `<span class="badge bad">Refusée</span><div class="small" style="color:var(--danger,#c0392b)">${esc(r.motif_refus || '')}</div>`}</td>
+          <td style="text-align:right">${r.statut === 'en_attente' ? `<button class="btn small" data-cx="${r.id}">Annuler la demande</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
     const days = Array.from({ length: cal.span }, (_, i) => addDays(from, i));
     const today = startOfDay(new Date()).getTime();
         const rows = vehicules.filter((v) => v.actif && (!cal.q || `${v.plaque} ${v.modele || ''} ${v.attribution || ''}`.toLowerCase().includes(cal.q.toLowerCase())));
     const rangeLabel = `${from.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} → ${addDays(to, -1).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
-    view.innerHTML = `<div class="toolbar">
+    view.innerHTML = `${panelAttente}${panelMiennes}<div class="toolbar">
         <button class="btn small" id="prev">◀</button><button class="btn small" id="today">Aujourd’hui</button><button class="btn small" id="next">▶</button>
         <b style="margin:0 8px">${esc(rangeLabel)}</b>
         <select id="span"><option value="7" ${cal.span === 7 ? 'selected' : ''}>1 semaine</option><option value="14" ${cal.span === 14 ? 'selected' : ''}>2 semaines</option><option value="28" ${cal.span === 28 ? 'selected' : ''}>4 semaines</option></select>
@@ -106,11 +131,11 @@
                 const pos = (d, end) => { const day0 = startOfDay(d); const idx = Math.round((day0 - from) / 86400000); const fr = (d - day0) / 86400000; return idx + (end ? (fr <= 0 ? 0 : fr <= 0.5 ? 0.5 : 1) : (fr < 0.5 ? 0 : 0.5)); };
                 const a = Math.max(0, pos(new Date(r.debut), false));
                 const b = Math.min(cal.span, pos(new Date(r.fin), true));
-                return `<div class="cal-bar ${r.user_id === me.id ? 'mine' : ''}" data-r="${r.id}" style="left:${(a / cal.span) * 100}%;width:${Math.max(((b - a) / cal.span) * 100, (0.5 / cal.span) * 100)}%" title="${esc(r.user_nom)} · ${esc(when(r.debut))} → ${esc(when(r.fin))}${r.affaire ? ' · ' + esc(r.affaire) : ''}">${esc(r.user_nom)}${r.affaire ? ' · ' + esc(r.affaire) : ''}</div>`;
+                return `<div class="cal-bar ${r.user_id === me.id ? 'mine' : ''} ${r.statut === 'en_attente' ? 'pending' : ''}" data-r="${r.id}" style="left:${(a / cal.span) * 100}%;width:${Math.max(((b - a) / cal.span) * 100, (0.5 / cal.span) * 100)}%" title="${r.statut === 'en_attente' ? '⏳ En attente de confirmation · ' : ''}${esc(r.user_nom)} · ${esc(when(r.debut))} → ${esc(when(r.fin))}${r.affaire ? ' · ' + esc(r.affaire) : ''}">${r.statut === 'en_attente' ? '⏳ ' : ''}${esc(r.user_nom)}${r.affaire ? ' · ' + esc(r.affaire) : ''}</div>`;
               }).join('')}</div></div>`;
         }).join('') : '<div class="empty">Aucun véhicule. Ajoutez-les dans l’onglet Parc.</div>'}
       </div>
-      <p class="muted small" style="margin-top:8px">Cliquez sur un jour libre pour réserver, sur une réservation pour la modifier ou l’annuler. Vos réservations sont en rouge.</p>`;
+      <p class="muted small" style="margin-top:8px">Cliquez sur un jour libre pour demander un véhicule, sur une réservation pour la modifier ou l’annuler. Vos réservations sont en rouge ; les barres hachurées ⏳ attendent la confirmation d’un gestionnaire (le créneau est déjà bloqué).</p>`;
     view.querySelector('#prev').onclick = () => { cal.start = addDays(cal.start, -cal.span); planning(); };
     view.querySelector('#next').onclick = () => { cal.start = addDays(cal.start, cal.span); planning(); };
     view.querySelector('#today').onclick = () => { cal.start = cal.span === 7 || cal.span === 14 ? monday(new Date()) : startOfDay(new Date()); planning(); };
@@ -118,7 +143,22 @@
     let t;
     view.querySelector('#q').oninput = (e) => { cal.q = e.target.value; clearTimeout(t); t = setTimeout(planning, 250); };
     view.querySelector('#book').onclick = () => reservationForm({});
-    view.onclick = (e) => {
+    view.onclick = async (e) => {
+      const okB = e.target.closest('[data-ok]');
+      const koB = e.target.closest('[data-ko]');
+      const cxB = e.target.closest('[data-cx]');
+      try {
+        if (okB) { await api('POST', `/vehicules/reservations/${okB.dataset.ok}/confirmer`, {}); toast('Réservation confirmée'); return show(); }
+        if (koB) {
+          const why = await askText('Refuser la demande', 'Raison du refus (le demandeur la verra)', 'Refuser');
+          if (why === null) return;
+          await api('POST', `/vehicules/reservations/${koB.dataset.ko}/refuser`, { motif: why }); toast('Demande refusée'); return show();
+        }
+        if (cxB) {
+          if (!(await confirmBox('Annuler la demande', 'La demande de réservation sera annulée.', 'Annuler la demande'))) return;
+          await api('POST', `/vehicules/reservations/${cxB.dataset.cx}/annuler`, {}); toast('Demande annulée'); return show();
+        }
+      } catch (er) { return fail(er); }
       const bar = e.target.closest('[data-r]');
       if (bar) return reservationDetail(resas.find((r) => r.id === Number(bar.dataset.r)));
       const name = e.target.closest('[data-veh]');
@@ -137,13 +177,13 @@
   function reservationForm({ vehicule_id, debut, fin, resa }) {
     const s = resa ? new Date(resa.debut) : debut || (() => { const d = new Date(); d.setHours(d.getHours() + 1, 0, 0, 0); return d; })();
     const f = resa ? new Date(resa.fin) : fin || new Date(s.getTime() + 8 * 3600000);
-    const m = openModal(`<h2>${resa ? 'Modifier la réservation' : 'Réserver un véhicule'}</h2>
+    const m = openModal(`<h2>${resa ? 'Modifier la réservation' : isManager() ? 'Réserver un véhicule' : 'Demander un véhicule'}</h2>${!resa && !isManager() ? '<p class="muted small">Votre demande sera confirmée par un gestionnaire. Le créneau est bloqué en attendant sa réponse.</p>' : ''}
       <label class="f">Véhicule<select id="rv" ${resa ? 'disabled' : ''}>${vehicules.filter((v) => v.actif && (v.etat === 'disponible' || (resa && v.id === resa.vehicule_id))).map((v) => `<option value="${v.id}" ${v.id === (vehicule_id || resa?.vehicule_id) ? 'selected' : ''}>${esc(v.plaque)} · ${esc(v.modele || '')}${v.attribution ? ' (' + esc(v.attribution) + ')' : ''}</option>`).join('')}</select></label>
       <div class="cols"><label class="f">Du<input type="datetime-local" id="rd" value="${toInput(s)}"></label><label class="f">Au<input type="datetime-local" id="rf" value="${toInput(f)}"></label></div>
       <div class="cols"><label class="f">N° d’affaire / intervention<input id="ra" value="${esc(resa?.affaire || '')}"></label><label class="f">Motif<input id="rm" value="${esc(resa?.motif || '')}"></label></div>
       ${resa ? '' : '<label class="f">Réservé pour<select id="rp"><option value="">Moi (' + esc(me.nom) + ')</option></select></label><label class="f" id="rpo" hidden>Nom de la personne<input id="rpt" placeholder="ex. intérimaire, sous-traitant"></label>'}
       <p class="err" id="err"></p>
-      <div class="row"><button class="btn primary" id="ok">${resa ? 'Enregistrer' : 'Réserver'}</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
+      <div class="row"><button class="btn primary" id="ok">${resa ? 'Enregistrer' : isManager() ? 'Réserver' : 'Envoyer la demande'}</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
     m.querySelector('#no').onclick = closeModal;
     const rp = m.querySelector('#rp');
     if (rp) {
@@ -157,9 +197,10 @@
       if (m.querySelector('#rd').value === '' || m.querySelector('#rf').value === '') { m.querySelector('#err').textContent = 'Indiquez le début et la fin.'; return; }
       ev.target.disabled = true;
       try {
-        if (resa) await api('PATCH', '/vehicules/reservations/' + resa.id, { ...body, version: resa.version });
-        else { const w = m.querySelector('#rp')?.value; if (w === '__autre') body.pour = m.querySelector('#rpt').value; else if (w) body.pour_ref = w; await api('POST', `/vehicules/${m.querySelector('#rv').value}/reservations`, body); }
-        closeModal(); toast(resa ? 'Réservation modifiée' : 'Réservation enregistrée');
+        let saved;
+        if (resa) saved = await api('PATCH', '/vehicules/reservations/' + resa.id, { ...body, version: resa.version });
+        else { const w = m.querySelector('#rp')?.value; if (w === '__autre') body.pour = m.querySelector('#rpt').value; else if (w) body.pour_ref = w; saved = await api('POST', `/vehicules/${m.querySelector('#rv').value}/reservations`, body); }
+        closeModal(); toast(resa ? (saved?.statut === 'en_attente' && resa.statut === 'active' ? 'Modifiée : à reconfirmer par un gestionnaire' : 'Réservation modifiée') : saved?.statut === 'en_attente' ? 'Demande envoyée : un gestionnaire doit la confirmer' : 'Réservation enregistrée');
         show();
       } catch (e) { m.querySelector('#err').textContent = e.message; ev.target.disabled = false; }
     };
@@ -168,12 +209,20 @@
   function reservationDetail(r) {
     const can = isManager() || r.user_id === me.id || r.created_by_id === me.id;
     const m = openModal(`<h2>${esc(r.plaque)} · ${esc(r.modele || '')}</h2>
-      <p><b>${esc(r.user_nom)}</b><br>${esc(when(r.debut))} → ${esc(when(r.fin))}</p>
+      <p><b>${esc(r.user_nom)}</b> ${r.statut === 'en_attente' ? '<span class="badge warn">En attente de confirmation</span>' : '<span class="badge ok">Confirmée</span>'}<br>${esc(when(r.debut))} → ${esc(when(r.fin))}</p>
       ${r.affaire ? `<p>Affaire : ${esc(r.affaire)}</p>` : ''}${r.motif ? `<p class="muted">${esc(r.motif)}</p>` : ''}
       <p class="muted small">Réservé par ${esc(r.created_by_nom || r.user_nom)} le ${esc(date(r.created_at))}</p><p class="err" id="err"></p>
-      <div class="row">${can ? '<button class="btn" id="edit">Modifier</button><button class="btn" id="cancel">Annuler la réservation</button>' : '<span class="muted small">Seul ' + esc(r.user_nom) + ' ou un gestionnaire peut la modifier.</span>'}<button class="btn" id="no">Fermer</button></div>`, { narrow: true });
+      <div class="row">${isManager() && r.statut === 'en_attente' ? '<button class="btn primary" id="conf">Confirmer</button><button class="btn" id="refus">Refuser</button>' : ''}${can ? '<button class="btn" id="edit">Modifier</button><button class="btn" id="cancel">Annuler la réservation</button>' : '<span class="muted small">Seul ' + esc(r.user_nom) + ' ou un gestionnaire peut la modifier.</span>'}<button class="btn" id="no">Fermer</button></div>`, { narrow: true });
     m.querySelector('#no').onclick = closeModal;
     m.querySelector('#edit')?.addEventListener('click', () => reservationForm({ resa: r }));
+    m.querySelector('#conf')?.addEventListener('click', async () => {
+      try { await api('POST', `/vehicules/reservations/${r.id}/confirmer`, {}); closeModal(); toast('Réservation confirmée'); show(); } catch (e) { m.querySelector('#err').textContent = e.message; }
+    });
+    m.querySelector('#refus')?.addEventListener('click', async () => {
+      const why = await askText('Refuser la demande', 'Raison du refus (le demandeur la verra)', 'Refuser');
+      if (why === null) return;
+      try { await api('POST', `/vehicules/reservations/${r.id}/refuser`, { motif: why }); closeModal(); toast('Demande refusée'); show(); } catch (e) { m.querySelector('#err').textContent = e.message; }
+    });
     m.querySelector('#cancel')?.addEventListener('click', async () => {
       if (!(await confirmBox('Annuler la réservation', `${r.plaque} · ${r.user_nom} · ${when(r.debut)} → ${when(r.fin)}`, 'Annuler la réservation'))) return;
       try { await api('POST', `/vehicules/reservations/${r.id}/annuler`, {}); closeModal(); toast('Réservation annulée'); show(); } catch (e) { m.querySelector('#err').textContent = e.message; }

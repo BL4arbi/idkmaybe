@@ -12,6 +12,7 @@
   let emplacements = [];
   let fournisseurs = [];
   const isManager = () => me.role === 'gestionnaire';
+  const isBuyer = () => me.role === 'gestionnaire' || me.role === 'achat';   // Achat : traite les demandes et passe les commandes
   const fail = (e) => toast(e.message, 4500);
   const STATUT = { demandee: ['À traiter', 'warn'], validee: ['Validée', 'info'], commandee: ['Commandée', 'info'], recue: ['Reçue', 'ok'], refusee: ['Refusée', 'bad'], annulee: ['Annulée', 'off'] };
   const loadRefs = async () => { [emplacements, fournisseurs] = await Promise.all([api('GET', '/emplacements'), api('GET', '/fournisseurs')]); };
@@ -53,7 +54,7 @@
 
   // Create a place or a supplier without leaving the form.
   const empOptions = (sel, blank = '— choisir —') => `<option value="">${esc(blank)}</option>${emplacements.filter((e) => e.actif || e.id === sel).map((e) => `<option value="${e.id}" ${e.id === sel ? 'selected' : ''}>${esc(e.chemin)}</option>`).join('')}${isManager() ? `<option value="${NEW}">＋ Créer un emplacement…</option>` : ''}`;
-  const fourOptions = (sel, blank = '— choisir —') => `<option value="">${esc(blank)}</option>${fournisseurs.filter((f) => f.actif || f.id === sel).map((f) => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.nom)}</option>`).join('')}${isManager() ? `<option value="${NEW}">＋ Créer un fournisseur…</option>` : ''}`;
+  const fourOptions = (sel, blank = '— choisir —') => `<option value="">${esc(blank)}</option>${fournisseurs.filter((f) => f.actif || f.id === sel).map((f) => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.nom)}</option>`).join('')}${isBuyer() ? `<option value="${NEW}">＋ Créer un fournisseur…</option>` : ''}`;
   function quickCreate(kind) {
     return new Promise((resolve) => {
       const emp = kind === 'emplacement';
@@ -98,7 +99,7 @@
   function renderTabs() {
     const tabs = [['stock', 'Stock'], ['matieres', 'Matières'], ['demandes', 'Demandes'], ['fournisseurs', 'Fournisseurs'], ['retraits', 'Retraits']];
     tabsEl.innerHTML = tabs.map(([k, n]) => {
-      const b = k === 'demandes' && isManager() ? badge.demandes : k === 'matieres' && isManager() ? badge.a_commander : 0;
+      const b = k === 'demandes' && isBuyer() ? badge.demandes : k === 'matieres' && isManager() ? badge.a_commander : 0;
       return `<button class="tab ${tab === k ? 'on' : ''}" data-tab="${k}">${n}${b ? `<span class="badge ${k === 'demandes' ? 'warn' : 'bad'}">${b}</span>` : ''}</button>`;
     }).join('');
   }
@@ -411,7 +412,7 @@
   // ── Demandes ───────────────────────────────────────────
   async function demandes() {
     const rows = await api('GET', '/matiere/demandes');
-    const mgr = isManager();
+    const mgr = isBuyer();
     view.innerHTML = `<div class="toolbar"><label class="row small"><input type="checkbox" id="open" checked> Seulement les demandes en cours</label><span class="grow"></span>
         <button class="btn primary" id="new">Demander de la matière</button></div><div class="panel" id="list"></div>`;
     const draw = () => {
@@ -421,7 +422,7 @@
         ${list.map((d) => `<tr data-d="${d.id}"><td class="small"><b>${esc(d.code)}</b><div class="muted">${esc(date(d.created_at))}</div></td>${mgr ? `<td class="small">${esc(d.demandeur_nom)}</td>` : ''}
           <td>${esc(d.libelle)}${d.urgence === 'urgente' ? ' <span class="badge bad">urgent</span>' : ''}${d.commentaire ? `<div class="muted small">${esc(d.commentaire)}</div>` : ''}${d.reponse ? `<div class="small" style="color:var(--info)">↳ ${esc(d.reponse)}</div>` : ''}</td>
           <td class="num">${qte(d.qte, d.unite)}</td><td class="small">${esc(d.affaire || '')}</td>
-          <td><span class="badge ${STATUT[d.statut][1]}">${STATUT[d.statut][0]}</span>${d.fournisseur ? `<div class="muted small">${esc(d.fournisseur)}</div>` : ''}${d.traite_par_nom && d.statut !== 'demandee' ? `<div class="muted small">par ${esc(d.traite_par_nom)}</div>` : ''}</td>
+          <td><span class="badge ${STATUT[d.statut][1]}">${STATUT[d.statut][0]}</span>${d.fournisseur ? `<div class="muted small">${esc(d.fournisseur)}${d.reference ? ' · réf. ' + esc(d.reference) : ''}</div>` : ''}${d.date_attendue && ['commandee', 'validee'].includes(d.statut) ? `<div class="small" style="color:var(--info)">🚚 livraison prévue le ${esc(new Date(d.date_attendue + 'T12:00:00').toLocaleDateString('fr-FR'))}</div>` : ''}${d.traite_par_nom && d.statut !== 'demandee' ? `<div class="muted small">par ${esc(d.traite_par_nom)}</div>` : ''}</td>
           <td style="text-align:right;white-space:nowrap">${actionsFor(d, mgr)}</td></tr>`).join('')}</tbody></table>`
         : '<div class="empty">Aucune demande.</div>';
     };
@@ -446,11 +447,11 @@
         if (b.dataset.act === 'recevoir') return recevoirForm({ demande: d });
         if (b.dataset.act === 'valider') await api('POST', `/matiere/demandes/${d.id}/traiter`, { action: 'valider', version: d.version });
         if (b.dataset.act === 'commander') {
-          const m = openModal(`<h2>Commande passée</h2><p class="muted">${esc(d.libelle)} · ${qte(d.qte, d.unite)}</p><label class="f">Chez quel fournisseur ?<select id="four">${fourOptions(d.fournisseur_id)}</select></label><label class="f">Remarque pour le demandeur (délai…)<input id="rep"></label><p class="err" id="err"></p><div class="row"><button class="btn primary" id="ok">Valider</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
+          const m = openModal(`<h2>Confirmer la commande</h2><p class="muted">${esc(d.libelle)} · ${qte(d.qte, d.unite)}</p><label class="f">Chez quel fournisseur ?<select id="four">${fourOptions(d.fournisseur_id)}</select></label><div class="cols"><label class="f">Livraison prévue le<input type="date" id="dl" value="${esc(d.date_attendue || '')}"></label><label class="f">N° de commande chez le fournisseur<input id="rf" value="${esc(d.reference || '')}"></label></div><label class="f">Remarque pour le demandeur<input id="rep"></label><p class="err" id="err"></p><div class="row"><button class="btn primary" id="ok">Valider</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
           attachCreate(m.querySelector('#four'), 'fournisseur');
           m.querySelector('#no').onclick = closeModal;
           m.querySelector('#ok').onclick = async () => {
-            try { await api('POST', `/matiere/demandes/${d.id}/traiter`, { action: 'commander', fournisseur_id: m.querySelector('#four').value || null, reponse: m.querySelector('#rep').value, version: d.version }); closeModal(); toast('Demande marquée commandée'); show(); } catch (er) { m.querySelector('#err').textContent = er.message; }
+            try { await api('POST', `/matiere/demandes/${d.id}/traiter`, { action: 'commander', fournisseur_id: m.querySelector('#four').value || null, reponse: m.querySelector('#rep').value, date_attendue: m.querySelector('#dl').value || null, reference: m.querySelector('#rf').value || null, version: d.version }); closeModal(); toast('Demande marquée commandée'); show(); } catch (er) { m.querySelector('#err').textContent = er.message; }
           };
           return;
         }

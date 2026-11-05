@@ -6,6 +6,7 @@
   const when = (d) => new Date(d).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const STATUT = { demandee: ['À traiter', 'warn'], validee: ['Validée', 'info'], commandee: ['Commandée', 'info'], recue: ['Reçue', 'ok'], refusee: ['Refusée', 'bad'], annulee: ['Annulée', 'off'] };
   const isManager = () => me.role === 'gestionnaire';
+  const isBuyer = () => me.role === 'gestionnaire' || me.role === 'achat';
 
   const top = (title, back = '/m/matiere') => `
     <div class="ph-top">
@@ -46,7 +47,7 @@
     app.innerHTML = `${top('Stock matière')}
       <input type="search" id="q" placeholder="Rechercher une matière…" autocomplete="off" aria-label="Rechercher une matière">
       <div id="list"></div>
-      <a class="big neutral" href="/m/matiere?demandes=1" style="text-align:center;text-decoration:none;margin-top:14px">📋 Mes demandes${resume.demandes_en_cours ? ` (${resume.demandes_en_cours} en cours)` : ''}${isManager() && resume.demandes_a_traiter ? ` · ${resume.demandes_a_traiter} à traiter` : ''}</a>
+      <a class="big neutral" href="/m/matiere?demandes=1" style="text-align:center;text-decoration:none;margin-top:14px">📋 Mes demandes${resume.demandes_en_cours ? ` (${resume.demandes_en_cours} en cours)` : ''}${isBuyer() && resume.demandes_a_traiter ? ` · ${resume.demandes_a_traiter} à traiter` : ''}</a>
       <a class="big take" href="/m/matiere?demander=1" style="text-align:center;text-decoration:none">＋ Demander de la matière</a>`;
     wireTop();
     const draw = () => {
@@ -123,12 +124,13 @@
   // ── Demandes ───────────────────────────────────────────
   async function mesDemandes() {
     const rows = await api('GET', '/matiere/demandes');
-    app.innerHTML = `${top(isManager() ? 'Demandes' : 'Mes demandes')}
+    app.innerHTML = `${top(isBuyer() ? 'Demandes' : 'Mes demandes')}
       ${rows.length ? rows.map((d) => `<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(d.libelle)}</b><span class="badge ${STATUT[d.statut][1]}">${STATUT[d.statut][0]}</span></div>
         <div class="small">${num(d.qte)} ${esc(d.unite || '')}${d.urgence === 'urgente' ? ' · <span class="badge bad">urgent</span>' : ''}${d.affaire ? ' · ' + esc(d.affaire) : ''}</div>
-        <div class="muted small">${esc(d.code)} · ${esc(when(d.created_at))}${isManager() ? ' · ' + esc(d.demandeur_nom) : ''}${d.fournisseur ? ' · ' + esc(d.fournisseur) : ''}</div>
+        <div class="muted small">${esc(d.code)} · ${esc(when(d.created_at))}${isBuyer() ? ' · ' + esc(d.demandeur_nom) : ''}${d.fournisseur ? ' · ' + esc(d.fournisseur) : ''}${d.reference ? ' · réf. ' + esc(d.reference) : ''}</div>
+        ${d.date_attendue && ['validee', 'commandee'].includes(d.statut) ? `<div class="small" style="color:var(--info)">🚚 Livraison prévue le ${esc(new Date(d.date_attendue + 'T12:00:00').toLocaleDateString('fr-FR'))}</div>` : ''}
         ${d.reponse ? `<div class="small" style="color:var(--info)">↳ ${esc(d.reponse)}</div>` : ''}
-        ${['demandee', 'validee'].includes(d.statut) && (isManager() || d.demandeur_id === me.id) ? `<button class="btn small" data-cancel="${d.id}" style="margin-top:6px">Annuler la demande</button>` : ''}</div>`).join('') : '<p class="muted">Aucune demande.</p>'}
+        ${['demandee', 'validee'].includes(d.statut) && (isBuyer() || d.demandeur_id === me.id) ? `<button class="btn small" data-cancel="${d.id}" style="margin-top:6px">Annuler la demande</button>` : ''}</div>`).join('') : '<p class="muted">Aucune demande.</p>'}
       <a class="big take" href="/m/matiere?demander=1" style="text-align:center;text-decoration:none">＋ Demander de la matière</a>`;
     wireTop();
     app.onclick = async (e) => {

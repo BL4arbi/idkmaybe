@@ -106,6 +106,21 @@ ipcMain.handle('logistique:alertes', async (_e, token) => {
   }
 });
 
+// What waits for this person (reservations to confirm, requests to handle, answers to their own
+// requests). Read-only; the server decides what each role sees.
+ipcMain.handle('logistique:notifications', async (_e, token) => {
+  if (typeof token !== 'string' || !token) return null;
+  try {
+    const res = await fetch(`${logistiqueUrl}/api/notifications`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.handle('hub:info', () => ({
   version: app.getVersion(),
   serverUrl,

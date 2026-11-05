@@ -15,7 +15,7 @@ import { logHistory, historyOf, updateRecord } from '../services/modifs.js';
 
 const router = Router();
 const user = requireApp('stock', 'user');
-const manager = requireApp('stock', 'gestionnaire');
+const manager = requireApp('stock', 'achat');   // Achat (et gestionnaire) passe et suit les commandes fournisseurs
 const MM = 72 / 25.4;
 const LOGO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public', 'logo.png');
 const clean = (v) => (v === undefined || v === null ? null : String(v).trim() || null);

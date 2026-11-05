@@ -38,7 +38,7 @@ const parcAlerts = {
   // Red dot on the "Véhicules" menu entry + the banner on the home page.
   paint() {
     const total = this.data?.total || 0;
-    for (const old of document.querySelectorAll('.nav-badge')) old.remove();
+    for (const old of document.querySelectorAll('.nav-badge:not(.notif)')) old.remove();
     const item = document.querySelector('.nav-item[data-page="app:vehicules"]');
     if (item && total) {
       item.append(el('span', { class: `nav-badge ${this.data.retard ? 'late' : ''}`, title: `${total} échéance(s) à traiter` }, String(total)));

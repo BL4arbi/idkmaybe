@@ -28,6 +28,7 @@ const manager = requireApp('stock', 'gestionnaire');
 // Shared with the raw-material app: places, suppliers, units, labels.
 const userAny = requireApp(['stock', 'matiere'], 'user');
 const managerAny = requireApp(['stock', 'matiere'], 'gestionnaire');
+const buyerAny = requireApp(['stock', 'matiere'], 'achat');   // Achat gère aussi les fournisseurs
 const PHOTO_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 router.get('/me', user, (req, res) => res.json({ user: req.user }));
@@ -237,7 +238,7 @@ router.get('/fournisseurs', userAny, wrap(async (_req, res) => {
   res.json(rows);
 }));
 
-router.post('/fournisseurs', managerAny, wrap(async (req, res) => {
+router.post('/fournisseurs', buyerAny, wrap(async (req, res) => {
   const b = req.body || {};
   const nom = clean(b.nom);
   if (!nom) throw new HttpError(400, 'Le nom est obligatoire.');
@@ -250,7 +251,7 @@ router.post('/fournisseurs', managerAny, wrap(async (req, res) => {
   res.status(201).json(rows[0]);
 }));
 
-router.patch('/fournisseurs/:id', managerAny, wrap(async (req, res) => {
+router.patch('/fournisseurs/:id', buyerAny, wrap(async (req, res) => {
   const changes = {};
   for (const f of ['nom', 'contact', 'email', 'tel', 'notes', 'lien']) {
     if (f in req.body) {

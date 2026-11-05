@@ -9,6 +9,7 @@ import api from './routes/api.js';
 import commandes from './routes/commandes.js';
 import vehicules from './routes/vehicules.js';
 import matiere from './routes/matiere.js';
+import notifications from './routes/notifications.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.join(__dirname, '..', 'public');
@@ -24,6 +25,7 @@ app.get('/logo.png', (_req, res) => res.sendFile(path.join(pub, 'logo.png')));
 
 app.use('/api/vehicules', express.json({ limit: '1mb' }), vehicules);
 app.use('/api/matiere', express.json({ limit: '1mb' }), matiere);
+app.use('/api/notifications', notifications);
 app.use('/api/commandes', express.json({ limit: '1mb' }), commandes);
 app.use('/api', express.json({ limit: '1mb' }), api);
 
