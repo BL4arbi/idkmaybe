@@ -3,13 +3,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import 'dotenv/config';
 
-import { hubUrl, requireApp, messagePage } from './auth.js';
+import { hubUrl, requireApp, requireLogin, messagePage } from './auth.js';
 import { HttpError, wrap } from './utils.js';
 import api from './routes/api.js';
 import commandes from './routes/commandes.js';
 import vehicules from './routes/vehicules.js';
 import matiere from './routes/matiere.js';
 import epi from './routes/epi.js';
+import pointage from './routes/pointage.js';
+import habilitations from './routes/habilitations.js';
+import machines from './routes/machines.js';
+import chantiers from './routes/chantiers.js';
 import notifications from './routes/notifications.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,6 +31,10 @@ app.get('/logo.png', (_req, res) => res.sendFile(path.join(pub, 'logo.png')));
 app.use('/api/vehicules', express.json({ limit: '1mb' }), vehicules);
 app.use('/api/matiere', express.json({ limit: '1mb' }), matiere);
 app.use('/api/epi', express.json({ limit: '20kb' }), epi);
+app.use('/api/pointage', express.json({ limit: '100kb' }), pointage);
+app.use('/api/habilitations', habilitations);
+app.use('/api/machines', express.json({ limit: '100kb' }), machines);
+app.use('/api/chantiers', express.json({ limit: '100kb' }), chantiers);
 app.use('/api/notifications', express.json({ limit: '10kb' }), notifications);
 app.use('/api/commandes', express.json({ limit: '1mb' }), commandes);
 app.use('/api', express.json({ limit: '1mb' }), api);
@@ -63,7 +71,7 @@ app.post('/m/login', express.json({ limit: '10kb' }), wrap(async (req, res) => {
     if (hub.status === 401) attempts.get(ip).push(Date.now());
     throw new HttpError(hub.status === 401 || hub.status === 403 ? hub.status : 502, body.error || 'Connexion impossible.');
   }
-  if (!(body.apps || []).some((a) => ['stock', 'vehicules', 'machines', 'matiere', 'qhse'].includes(a.key))) {
+  if (!(body.apps || []).some((a) => ['stock', 'vehicules', 'machines', 'matiere', 'qhse', 'pointage', 'chantiers'].includes(a.key))) {
     throw new HttpError(403, 'Votre compte n’a accès ni au Stock, ni aux Véhicules, ni à la Matière. Demandez-le à l’administrateur du Hub.');
   }
   if (body.user?.must_change_password) {
@@ -92,13 +100,24 @@ const matPage = requireApp('matiere', 'user', { html: true });
 app.get('/matiere', matPage, (_req, res) => res.sendFile(path.join(pub, 'matiere.html')));
 app.get(['/m/matiere', '/m/piece/:code'], matPage, (_req, res) => res.sendFile(path.join(pub, 'mm.html')));
 
+const pointagePage = requireApp('pointage', 'user', { html: true });
+app.get('/pointage', pointagePage, (_req, res) => res.sendFile(path.join(pub, 'pointage.html')));
+app.get('/m/habilitations', requireLogin({ html: true }), (_req, res) => res.sendFile(path.join(pub, 'mh.html')));
+app.get('/m/pointage', pointagePage, (_req, res) => res.sendFile(path.join(pub, 'mp.html')));
+const machinesPage = requireApp('machines', 'user', { html: true });
+app.get('/machines', machinesPage, (_req, res) => res.sendFile(path.join(pub, 'machines.html')));
+app.get(['/m/machines', '/m/machine/:code'], machinesPage, (_req, res) => res.sendFile(path.join(pub, 'mmach.html')));
+const chantiersPage = requireApp('chantiers', 'user', { html: true });
+app.get(['/m/chantiers', '/m/chantier/:id'], chantiersPage, (_req, res) => res.sendFile(path.join(pub, 'mc.html')));
+app.get('/chantiers', chantiersPage, (_req, res) => res.sendFile(path.join(pub, 'chantiers.html')));
+
 // What the QR codes hold: PUBLIC_URL/q/CODE. The first letter says what it is.
 app.get('/q/:code', (req, res) => {
   // EPI (stock QHSE) : l'étiquette porte l'identifiant QHSE de l'article, « epi-<id> ».
   const epiId = /^epi-([a-z0-9]{6,30})$/.exec(req.params.code);
   if (epiId) return res.redirect(`/m/epi/${epiId[1]}`);
   const code = req.params.code.toUpperCase();
-  const target = { C: 'article', E: 'emplacement', V: 'vehicule', B: 'piece' }[code[0]];
+  const target = { C: 'article', E: 'emplacement', V: 'vehicule', B: 'piece', M: 'machine' }[code[0]];
   if (!target || !/^[A-Z]\d{5,}$/.test(code)) {
     return res.status(404).type('html').send(messagePage('Étiquette inconnue.'));
   }
@@ -109,7 +128,7 @@ app.get('/q/:code', (req, res) => {
 const epiPage = requireApp('qhse', 'admin', { html: true });
 app.get(['/m/epi', '/m/epi/:id'], epiPage, (_req, res) => res.sendFile(path.join(pub, 'me.html')));
 
-const homePage = requireApp(['stock', 'vehicules', 'matiere', 'qhse'], 'user', { html: true });
+const homePage = requireApp(['stock', 'vehicules', 'matiere', 'qhse', 'machines', 'chantiers', 'pointage'], 'user', { html: true });
 app.get('/m/accueil', homePage, (_req, res) => res.sendFile(path.join(pub, 'accueil.html')));
 
 app.get('/', (_req, res) => res.redirect('/m/accueil'));

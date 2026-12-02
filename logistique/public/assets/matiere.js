@@ -167,12 +167,19 @@
     refreshLab();
   }
 
+  // Dernière affaire saisie par cette personne sur ce poste : pré-remplie dans les formulaires.
+  function lastAffaire(v) {
+    const k = `tq.affaire.${me.id}`;
+    try { if (v === undefined) return localStorage.getItem(k) || ''; if (String(v).trim()) localStorage.setItem(k, String(v).trim()); } catch { /* stockage indisponible */ }
+    return '';
+  }
+
   // « J'ai pris 350 mm dans ce morceau pour l'affaire X »
   function retirer(p) {
     const m = openModal(`<h2>Retirer de la matière</h2>
       <p><b>${esc(p.code)}</b> · ${esc(p.matiere_nom)}<br><span class="muted">Il reste ${qte(p.restante, p.unite)}${p.emplacement ? ' · ' + esc(p.emplacement) : ''}</span></p>
       <label class="f">Quantité retirée (${esc(p.unite)}) *<input id="q" inputmode="decimal" autocomplete="off" autofocus></label>
-      <label class="f">N° d’affaire / pour quoi (facultatif)<input id="a" autocomplete="off"></label>
+      <label class="f">N° d’affaire / pour quoi (facultatif)<input id="a" autocomplete="off" value="${esc(lastAffaire())}"></label>
       <label class="f">Commentaire (facultatif)<input id="c" autocomplete="off"></label>
       <p class="err" id="err"></p>
       <div class="row"><button class="btn primary" id="ok">Valider le retrait</button><button class="btn" id="all">Tout prendre (${qte(p.restante, p.unite)})</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
@@ -184,6 +191,7 @@
       ev.target.disabled = true;
       try {
         const r = await api('POST', `/matiere/pieces/${p.code}/prelevement`, { quantite: m.querySelector('#q').value, affaire: m.querySelector('#a').value, commentaire: m.querySelector('#c').value, client_id: clientId });
+        lastAffaire(m.querySelector('#a').value);
         closeModal();
         const left = r.piece;
         toast(left.statut === 'epuise' ? `${p.code} : épuisé` : `Retrait enregistré · il reste ${num(left.restante)} ${left.unite}${left.statut === 'chute' ? ' (chute)' : ''}`, 5000);
@@ -503,7 +511,7 @@
       <label class="f">Matière *<select id="mat"><option value="">— choisir dans la liste —</option>${list.map((x) => `<option value="${x.id}" data-u="${esc(x.unite)}" ${x.id === matiere_id ? 'selected' : ''}>${esc(x.nom)}</option>`).join('')}<option value="${NEW}">Autre (pas dans la liste) : je la décris</option></select></label>
       <label class="f" id="lib-box" hidden>Description de la matière *<input id="lib" placeholder="ex. Laiton CuZn39 plat 40x10"></label>
       <div class="cols"><label class="f">Quantité *<input id="q" inputmode="decimal" autocomplete="off"></label><label class="f">En quelle unité<input id="u" placeholder="ex. barre, m, kg, mm" value="${esc(list.find((x) => x.id === matiere_id)?.unite || '')}"></label></div>
-      <div class="cols"><label class="f">N° d’affaire (facultatif)<input id="a"></label><label class="f">Urgence<select id="urg"><option value="normale">Normale</option><option value="urgente">Urgente</option></select></label></div>
+      <div class="cols"><label class="f">N° d’affaire (facultatif)<input id="a" value="${esc(lastAffaire())}"></label><label class="f">Urgence<select id="urg"><option value="normale">Normale</option><option value="urgente">Urgente</option></select></label></div>
       <label class="f">Commentaire (longueur, certificat exigé…)<input id="c"></label>
       <p class="err" id="err"></p><div class="row"><button class="btn primary" id="ok">Envoyer la demande</button><button class="btn" id="no">Annuler</button></div>`, { narrow: true });
     const mat = m.querySelector('#mat');
@@ -519,6 +527,7 @@
       ev.target.disabled = true;
       try {
         await api('POST', '/matiere/demandes', { matiere_id: free ? null : Number(mat.value), libelle: free ? m.querySelector('#lib').value : undefined, quantite: m.querySelector('#q').value, unite: m.querySelector('#u').value, affaire: m.querySelector('#a').value, urgence: m.querySelector('#urg').value, commentaire: m.querySelector('#c').value });
+        lastAffaire(m.querySelector('#a').value);
         closeModal(); toast('Demande envoyée au gestionnaire');
         tab = 'demandes'; show();
       } catch (e) { m.querySelector('#err').textContent = e.message; ev.target.disabled = false; }

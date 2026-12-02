@@ -162,3 +162,28 @@ test('la croix ferme une réponse (refus de véhicule, demande de matière) pour
   // la fermeture d'un utilisateur ne touche pas celle des autres
   assert.equal((await api('GET', '/notifications', { token: usr2.token })).data.items.some((i) => i.vu === `resa:${r.id}:refusee`), false);
 });
+
+test('rappel à J-2 : la personne et les gestionnaires sont prévenus ; « remis » retire l’alerte, la croix du rappel seulement pour soi', async () => {
+  const v = await newVehicule();
+  const proche = (await V(usr.token, 'POST', `/${v.id}/reservations`, { debut: inH(30), fin: inH(36), affaire: 'A9' })).data;
+  const loin = (await V(usr.token, 'POST', `/${(await newVehicule()).id}/reservations`, { debut: inH(100), fin: inH(106) })).data;
+  await V(mgr.token, 'POST', `/reservations/${proche.id}/confirmer`, {});
+  await V(mgr.token, 'POST', `/reservations/${loin.id}/confirmer`, {});
+  const get = async (t) => (await api('GET', '/notifications', { token: t })).data.items;
+  // la personne : un rappel pour la réservation proche, aucun pour celle dans 4 jours
+  const mien = (await get(usr.token)).filter((i) => i.cle === 'rappel_ma_resa');
+  assert.equal(mien.length, 1);
+  assert.equal(mien[0].vu, `resa:${proche.id}:rappel`);
+  // le gestionnaire : « véhicule réservé par … », avec la personne
+  const g = (await get(mgr.token)).filter((i) => i.cle === 'rappel_resa_gestion' && i.vu === `resa:${proche.id}:remis`);
+  assert.equal(g.length, 1);
+  assert.match(g[0].titre, new RegExp(usr.nom));
+  // un utilisateur ne peut pas dire « remis » ; la croix de son rappel ne touche que lui
+  assert.equal((await api('POST', '/notifications/vu', { token: usr.token, body: { cle: `resa:${proche.id}:remis` } })).status, 403);
+  assert.equal((await api('POST', '/notifications/vu', { token: usr.token, body: { cle: `resa:${proche.id}:rappel` } })).status, 200);
+  assert.equal((await get(usr.token)).filter((i) => i.cle === 'rappel_ma_resa').length, 0);
+  assert.equal((await get(mgr.token)).filter((i) => i.vu === `resa:${proche.id}:remis`).length, 1);
+  // « véhicule remis » par un gestionnaire : disparaît
+  assert.equal((await api('POST', '/notifications/vu', { token: mgr.token, body: { cle: `resa:${proche.id}:remis` } })).status, 200);
+  assert.equal((await get(mgr.token)).filter((i) => i.vu === `resa:${proche.id}:remis`).length, 0);
+});

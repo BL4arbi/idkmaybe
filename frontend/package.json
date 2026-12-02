@@ -1,6 +1,6 @@
 {
   "name": "tacquet-hub",
-  "version": "0.1.11",
+  "version": "0.1.14",
   "private": true,
   "description": "Tacquet Hub - toutes les applications Tacquet Industries",
   "author": "Tacquet Industries",
@@ -10,7 +10,8 @@
     "sync-apps": "node scripts/sync-apps.js",
     "build": "node scripts/sync-apps.js && electron-builder --publish=never",
     "update": "node scripts/release.js",
-    "release": "node scripts/release.js"
+    "release": "node scripts/release.js",
+    "upload": "node scripts/upload-release.js"
   },
   "dependencies": {
     "electron-updater": "^6.3.9",

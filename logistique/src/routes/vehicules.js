@@ -115,12 +115,12 @@ router.post('/', manager, wrap(async (req, res) => {
   if (!plaque) throw new HttpError(400, 'La plaque d’immatriculation est obligatoire.');
   const { rows } = await pool.query(
     `INSERT INTO vehicules (code, plaque, modele, attribution, etat, date_controle_technique, date_controle_pollution, date_assurance,
-                            date_entretien, kilometrage, notes, created_by_id, created_by_nom)
-     VALUES ('V' || lpad(nextval('seq_vehicule')::text, 5, '0'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING *`,
+                            date_entretien, kilometrage, notes, created_by_id, created_by_nom, charge_utile_kg)
+     VALUES ('V' || lpad(nextval('seq_vehicule')::text, 5, '0'), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
     [plaque, clean(b.modele), clean(b.attribution), ETATS.includes(b.etat) ? b.etat : 'disponible',
       toDate(b.date_controle_technique, 'Contrôle technique'), toDate(b.date_controle_pollution, 'Contrôle pollution'),
       toDate(b.date_assurance, 'Assurance'), toDate(b.date_entretien, 'Entretien'), toKm(b.kilometrage, 'Kilométrage'),
-      clean(b.notes), req.user.id, req.user.nom]
+      clean(b.notes), req.user.id, req.user.nom, toKm(b.charge_utile_kg, 'Charge utile')]
   ).catch((err) => {
     if (err.code === '23505') throw new HttpError(409, `La plaque ${plaque} existe déjà.`);
     throw err;
@@ -139,6 +139,7 @@ const VEH_FIELDS = {
   date_assurance: (v) => toDate(v, 'Assurance'),
   date_entretien: (v) => toDate(v, 'Entretien'),
   kilometrage: (v) => toKm(v, 'Kilométrage'),
+  charge_utile_kg: (v) => toKm(v, 'Charge utile'),
   notes: clean,
   actif: (v) => !!v,
 };

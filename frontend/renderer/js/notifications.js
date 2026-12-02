@@ -10,7 +10,7 @@ const notifs = {
   lastTodo: null,   // number of "to handle" items at the previous refresh (null = first load)
 
   eligible(session) {
-    return !!session?.apps?.some((a) => ['vehicules', 'stock', 'matiere'].includes(a.key));
+    return !!session?.apps?.some((a) => ['vehicules', 'stock', 'matiere', 'chantiers', 'pointage'].includes(a.key));
   },
 
   start(session) {
@@ -97,7 +97,7 @@ const notifs = {
 
   paint() {
     for (const old of document.querySelectorAll('.nav-badge.notif')) old.remove();
-    for (const key of ['vehicules', 'matiere', 'stock']) {
+    for (const key of ['vehicules', 'matiere', 'stock', 'chantiers', 'pointage']) {
       const { n, bad } = this.badgeOf(key);
       const item = document.querySelector(`.nav-item[data-page="app:${key}"]`);
       if (item && n) item.append(el('span', { class: `nav-badge notif ${bad ? 'late' : ''}`, title: 'À traiter ou nouvelle réponse' }, String(n)));
@@ -117,7 +117,7 @@ const notifs = {
           i.lignes?.length ? el('ul', {}, i.lignes.map((l) => el('li', {}, l))) : null),
         el('div', { class: 'notif-actions' },
           el('button', { class: 'btn', onclick: () => app.go(`app:${i.app}`) }, 'Ouvrir'),
-          i.vu ? el('button', { class: 'btn notif-close', title: 'Fermer', 'aria-label': 'Fermer', onclick: () => this.dismiss(i) }, '✕') : null))),
+          i.vu ? el('button', { class: 'btn notif-close', title: i.vu_label || 'Fermer', 'aria-label': i.vu_label || 'Fermer', onclick: () => this.dismiss(i) }, i.vu_label ? `✓ ${i.vu_label}` : '✕') : null))),
       items.length > shown.length ? el('div', { class: 'muted' }, `… et ${items.length - shown.length} autre(s)`) : null));
   },
 };

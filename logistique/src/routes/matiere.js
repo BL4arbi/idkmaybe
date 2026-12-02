@@ -326,7 +326,7 @@ router.get('/mouvements', user, wrap(async (req, res) => {
   const where = [];
   if (req.query.matiere_id) { params.push(Number(req.query.matiere_id)); where.push(`p.matiere_id = $${params.length}`); }
   if (req.query.type) { params.push(String(req.query.type)); where.push(`mv.type = $${params.length}`); }
-  const limit = Math.min(Number(req.query.limit) || 200, 1000);
+  const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 200, 1), 1000);
   const { rows } = await pool.query(
     `SELECT mv.id, mv.type, mv.delta::float8 AS delta, mv.restant_apres::float8 AS restant_apres, mv.affaire, mv.commentaire, mv.source, mv.user_nom, mv.created_at,
             p.code, m.nom AS matiere_nom, m.unite

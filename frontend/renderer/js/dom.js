@@ -71,7 +71,7 @@ function formatDate(value) {
   return new Date(value).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-const ROLE_LABELS = { user: 'Utilisateur', admin: 'Admin', engineer: 'Ingénieur', manager: 'Manager', gestionnaire: 'Gestionnaire', achat: 'Achat' };
+const ROLE_LABELS = { user: 'Utilisateur', admin: 'Admin', engineer: 'Ingénieur', manager: 'Manager', gestionnaire: 'Gestionnaire', planning: 'Voit tout le planning', achat: 'Achat' };
 const STATUS_LABELS = { open: 'Ouvert', in_progress: 'En cours', fixed: 'Corrigé', closed: 'Fermé' };
 const PRIORITY_LABELS = { low: 'Basse', normal: 'Normale', high: 'Haute', urgent: 'Urgente' };
 

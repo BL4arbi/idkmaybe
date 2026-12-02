@@ -205,7 +205,7 @@ const app = {
       ? el('div', { class: 'nav-section' }, p.section)
       : el('button', { class: 'nav-item', 'data-page': p.id, title: p.label, onclick: () => this.go(p.id) },
         p.appKey
-          ? el('img', { class: 'nav-icon', src: `../asset/apps/${p.appKey}.png`, alt: '' })
+          ? el('img', { class: 'nav-icon', src: `../asset/apps/${p.appKey}.png`, alt: '', onerror: (e) => e.target.replaceWith(el('span', { class: 'nav-icon nav-letter' }, p.label.slice(0, 1))) })
           : el('span', { class: 'nav-icon nav-letter' }, NAV_SYMBOLS[p.id] || p.label.slice(0, 1)),
         el('span', { class: 'nav-label' }, p.label)))));
   },

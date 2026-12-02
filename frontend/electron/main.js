@@ -11,6 +11,9 @@ const remoteHost = require('./apps/remote-host');
 // with a config.json in the userData folder: { "serverUrl": "http://..." }
 const DEFAULT_SERVER_URL = 'http://192.168.0.134:4100';
 
+// Windows regroupe la barre des tâches et choisit l'icône d'après cet identifiant : le même que l'installateur (appId).
+if (process.platform === 'win32') app.setAppUserModelId('com.tacquet.hub');
+
 // Tests run with their own folder so they never touch the real Hub session.
 if (process.env.HUB_USER_DATA) app.setPath('userData', process.env.HUB_USER_DATA);
 const userData = app.getPath('userData');
@@ -39,6 +42,8 @@ const remoteUrls = {
   machines: `${logistiqueUrl}/machines`,
   vehicules: `${logistiqueUrl}/vehicules`,
   matiere: `${logistiqueUrl}/matiere`,
+  pointage: `${logistiqueUrl}/pointage`,
+  chantiers: `${logistiqueUrl}/chantiers`,
 };
 
 let mainWindow = null;
@@ -252,7 +257,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Tacquet Hub',
-    icon: path.join(__dirname, '..', 'asset', 'icon-256.png'),
+    icon: path.join(__dirname, '..', 'asset', process.platform === 'win32' ? 'icon.ico' : 'icon-256.png'),
     show: false,
     webPreferences: {
       contextIsolation: true,
@@ -276,6 +281,12 @@ function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+
+  // Icône posée explicitement (sinon `npm start` garde celle d'Electron dans la barre des tâches).
+  try {
+    const ico = nativeImage.createFromPath(path.join(__dirname, '..', 'asset', process.platform === 'win32' ? 'icon.ico' : 'icon-256.png'));
+    if (!ico.isEmpty()) win.setIcon(ico);
+  } catch { /* l'icône par défaut reste */ }
 
   win.once('ready-to-show', () => {
     win.maximize();

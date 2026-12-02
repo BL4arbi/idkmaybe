@@ -372,7 +372,7 @@
       api('GET', `/vehicules/${code}/historique`).then((rows) => {
         const el = m.querySelector('#hist');
         if (!el) return;
-        const F = { plaque: 'Plaque', modele: 'Modèle', attribution: 'Attribution', etat: 'État', date_controle_technique: 'Contrôle technique', date_controle_pollution: 'Pollution', date_assurance: 'Assurance', date_entretien: 'Entretien', kilometrage: 'Km', notes: 'Notes', actif: 'Actif' };
+        const F = { plaque: 'Plaque', modele: 'Modèle', attribution: 'Attribution', etat: 'État', date_controle_technique: 'Contrôle technique', date_controle_pollution: 'Pollution', date_assurance: 'Assurance', date_entretien: 'Entretien', kilometrage: 'Km', charge_utile_kg: 'Charge utile (kg)', notes: 'Notes', actif: 'Actif' };
         el.innerHTML = rows.length ? `<table><tbody>${rows.map((h) => `<tr><td class="small">${esc(date(h.created_at))}</td><td class="small">${esc(h.user_nom || '')}</td><td class="small">${h.action === 'creation' ? 'Fiche créée' : Object.entries(h.changements).map(([k, c]) => `${esc(F[k] || k)} : ${esc(c.de ?? '—')} → ${esc(c.vers ?? '—')}`).join('<br>')}</td></tr>`).join('')}</tbody></table>` : 'Aucune modification.';
       }).catch(() => {});
     }
@@ -391,6 +391,7 @@
         <label class="f">Échéance assurance<input type="date" id="as" value="${esc(String(v?.date_assurance || '').slice(0, 10))}"></label>
         <label class="f">Prochain entretien<input type="date" id="en" value="${esc(String(v?.date_entretien || '').slice(0, 10))}"></label>
         <label class="f">Kilométrage<input id="km" type="text" inputmode="numeric" value="${v?.kilometrage ?? ''}"></label>
+        <label class="f">Charge utile (kg)<input id="cu" type="text" inputmode="numeric" value="${v?.charge_utile_kg ?? ''}" placeholder="pour le transport des machines"></label>
       </div>
       <label class="f">Notes<textarea id="notes" rows="2">${esc(v?.notes || '')}</textarea></label>
       ${v ? `<label class="row small"><input type="checkbox" id="actif" ${v.actif ? 'checked' : ''}> Dans le parc (décocher pour le retirer des listes ; l’historique est gardé)</label>` : ''}
@@ -398,7 +399,7 @@
     const val = (id) => m.querySelector(id).value;
     m.querySelector('#no').onclick = () => (v ? fiche(v.code) : closeModal());
     m.querySelector('#ok').onclick = async (ev) => {
-      const body = { plaque: val('#plaque'), modele: val('#modele'), attribution: val('#attr'), etat: val('#etat'), date_controle_technique: val('#ct'), date_controle_pollution: val('#po'), date_assurance: val('#as'), date_entretien: val('#en'), kilometrage: val('#km'), notes: val('#notes') };
+      const body = { plaque: val('#plaque'), modele: val('#modele'), attribution: val('#attr'), etat: val('#etat'), date_controle_technique: val('#ct'), date_controle_pollution: val('#po'), date_assurance: val('#as'), date_entretien: val('#en'), kilometrage: val('#km'), charge_utile_kg: val('#cu'), notes: val('#notes') };
       if (v) { body.actif = m.querySelector('#actif').checked; body.version = v.version; }
       ev.target.disabled = true;
       try {

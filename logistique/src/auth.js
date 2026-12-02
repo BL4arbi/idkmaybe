@@ -15,6 +15,8 @@ export const ROLES = {
   machines: ['user', 'gestionnaire'],
   vehicules: ['user', 'gestionnaire'],
   matiere: ['user', 'achat', 'gestionnaire'],
+  pointage: ['user', 'planning', 'gestionnaire'],   // user : sa feuille et sa ligne du planning ; planning : + tout le planning ; gestionnaire : + valide et corrige
+  chantiers: ['user', 'gestionnaire'],
   qhse: ['user', 'admin'],   // QHSE : « admin » = gestionnaire QHSE (stock EPI)
 };
 
@@ -100,4 +102,23 @@ export function messagePage(text) {
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <body style="font:16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;background:#16171d;color:#c9c8cf">
 <div style="max-width:420px;padding:24px"><h2 style="color:#f3f4f6">Accès impossible</h2><p>${safe}</p></div></body>`;
+}
+
+// Toute personne connectée au Hub, sans application précise (ex. « Mes habilitations » : chacun ne voit que ses propres données).
+export function requireLogin({ html = false } = {}) {
+  return async (req, res, next) => {
+    try {
+      const identity = await identify(tokenFrom(req));
+      if (!identity) {
+        if (html) return res.redirect(`/m/login?next=${encodeURIComponent(req.originalUrl)}`);
+        throw new HttpError(401, 'Connexion requise');
+      }
+      if (identity.mustChangePassword) throw new HttpError(403, 'Changez d’abord votre mot de passe temporaire dans le Hub.');
+      req.user = { id: identity.id, nom: identity.nom, isAdmin: identity.isAdmin, apps: Object.keys(identity.roles) };
+      next();
+    } catch (err) {
+      if (html && err.status && err.status !== 503) return res.status(err.status).type('html').send(messagePage(err.message));
+      next(err);
+    }
+  };
 }

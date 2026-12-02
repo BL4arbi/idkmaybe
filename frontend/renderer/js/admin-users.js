@@ -2,7 +2,6 @@
 const adminUsersView = {
   async render(container, session) {
     const apps = session.allApps;
-    const tbody = el('tbody');
     const search = el('input', { type: 'search', placeholder: 'Rechercher un nom ou un email…', oninput: () => draw() });
     let users = [];
 
@@ -11,28 +10,73 @@ const adminUsersView = {
       draw();
     };
 
-    const draw = () => {
+    // Avec beaucoup d'applications, un tableau à une colonne par app devient illisible. Deux vues :
+    //  - « Par personne » : liste à gauche, applications de la personne à droite ;
+    //  - « Par application » : tous les utilisateurs et leur rôle dans une application.
+    let mode = 'person'; let selectedId = null; let appKey = apps[0]?.key || ''; let onlyAccess = '';
+    const list = el('div', { class: 'ua-list' });
+    const detail = el('div', { class: 'ua-detail panel' });
+    const byApp = el('div', { class: 'table-wrap' });
+    const shownUsers = () => {
       const q = search.value.toLowerCase().trim();
-      const shown = users.filter((u) => !q || u.full_name.toLowerCase().includes(q) || u.username.includes(q));
-      tbody.replaceChildren(...shown.map(userRow));
+      return users.filter((u) => !q || u.full_name.toLowerCase().includes(q) || (u.username || '').toLowerCase().includes(q) || (u.company_email || '').toLowerCase().includes(q));
+    };
+    const nbApps = (u) => Object.keys(u.access).length;
+
+    const roleSelect = (u, a) => selectEl(
+      [['', '—'], ...a.roles.map((r) => [r, ROLE_LABELS[r] || r])],
+      u.access[a.key] || '',
+      { class: u.access[a.key] ? 'has-access' : '', onchange: (e) => setAccess(u, a, e.target) });
+
+    const drawPerson = () => {
+      const us = shownUsers();
+      if (!us.some((u) => u.id === selectedId)) selectedId = us[0]?.id ?? null;
+      list.replaceChildren(...us.map((u) => el('button', { class: `ua-item ${u.id === selectedId ? 'on' : ''} ${u.active ? '' : 'inactive'}`, onclick: () => { selectedId = u.id; draw(); } },
+        el('span', { class: 'strong' }, u.full_name), el('span', { class: 'muted small' }, u.active ? `${nbApps(u)} app${nbApps(u) > 1 ? 's' : ''}` : 'Désactivé'))));
+      if (!us.length) list.replaceChildren(el('p', { class: 'muted', style: 'padding:10px' }, 'Aucun utilisateur.'));
+      const u = users.find((x) => x.id === selectedId);
+      if (!u) { detail.replaceChildren(el('p', { class: 'muted' }, 'Choisissez une personne.')); return; }
+      detail.replaceChildren(
+        el('div', { class: 'page-head' },
+          el('div', {}, el('h2', { style: 'margin:0' }, u.full_name),
+            el('div', { class: 'muted small' }, u.company_email || `Identifiant : ${u.username}`),
+            u.must_change_password && el('div', { class: 'muted small' }, 'Mot de passe temporaire'),
+            el('div', { class: 'muted small' }, `Dernière connexion : ${formatDate(u.last_login_at)}`)),
+          el('div', { class: 'row-actions' },
+            el('label', { class: 'small' }, el('input', { type: 'checkbox', checked: u.active, disabled: u.id === session.user.id, onchange: (e) => patchUser(u, { active: e.target.checked }, e.target) }), ' Actif'),
+            el('button', { class: 'btn small', onclick: () => editUser(u) }, 'Modifier'),
+            el('button', { class: 'btn small', onclick: () => resetPassword(u) }, 'Réinit. mot de passe'))),
+        el('div', { class: 'ua-apps' }, apps.map((a) => el('div', { class: `ua-app ${u.access[a.key] ? 'on' : ''}` },
+          el('div', {}, el('div', { class: 'strong' }, a.name), a.description && el('div', { class: 'muted small' }, a.description)),
+          roleSelect(u, a)))));
     };
 
-    const userRow = (u) => el('tr', { class: u.active ? '' : 'inactive' },
-      el('td', {}, el('div', { class: 'strong' }, u.full_name),
-        el('div', { class: 'muted small' }, u.company_email || `Identifiant : ${u.username}`),
-        u.must_change_password && el('div', { class: 'muted small' }, 'Mot de passe temporaire')),
-      apps.map((a) => el('td', {}, selectEl(
-        [['', '—'], ...a.roles.map((r) => [r, ROLE_LABELS[r] || r])],
-        u.access[a.key] || '',
-        { class: u.access[a.key] ? 'has-access' : '', onchange: (e) => setAccess(u, a, e.target) }))),
-      el('td', { class: 'center' }, el('input', {
-        type: 'checkbox', checked: u.active, disabled: u.id === session.user.id,
-        onchange: (e) => patchUser(u, { active: e.target.checked }, e.target),
-      })),
-      el('td', { class: 'muted small' }, formatDate(u.last_login_at)),
-      el('td', { class: 'row-actions' },
-        el('button', { class: 'btn small', onclick: () => editUser(u) }, 'Modifier'),
-        el('button', { class: 'btn small', onclick: () => resetPassword(u) }, 'Réinit. mot de passe')));
+    const drawByApp = () => {
+      const a = apps.find((x) => x.key === appKey) || apps[0];
+      if (!a) { byApp.replaceChildren(); return; }
+      const us = shownUsers().filter((u) => (onlyAccess === 'with' ? u.access[a.key] : onlyAccess === 'without' ? !u.access[a.key] : true));
+      byApp.replaceChildren(el('table', { class: 'grid' },
+        el('thead', {}, el('tr', {}, el('th', {}, 'Utilisateur'), el('th', {}, a.name), el('th', {}, 'Actif'))),
+        el('tbody', {}, us.map((u) => el('tr', { class: u.active ? '' : 'inactive' },
+          el('td', {}, el('div', { class: 'strong' }, u.full_name), el('div', { class: 'muted small' }, u.company_email || u.username)),
+          el('td', {}, roleSelect(u, a)),
+          el('td', { class: 'center' }, u.active ? '✓' : '—'))))));
+    };
+
+    const draw = () => {
+      for (const x of [list, detail]) x.hidden = mode !== 'person';
+      byApp.hidden = mode !== 'app';
+      appBar.hidden = mode !== 'app';
+      tabs.querySelectorAll('button').forEach((t) => t.classList.toggle('primary', t.dataset.m === mode));
+      if (mode === 'person') drawPerson(); else drawByApp();
+    };
+
+    const tabs = el('div', { class: 'ua-tabs' },
+      el('button', { class: 'btn', 'data-m': 'person', onclick: () => { mode = 'person'; draw(); } }, 'Par personne'),
+      el('button', { class: 'btn', 'data-m': 'app', onclick: () => { mode = 'app'; draw(); } }, 'Par application'));
+    const appBar = el('div', { class: 'filters' },
+      selectEl(apps.map((a) => [a.key, a.name]), appKey, { onchange: (e) => { appKey = e.target.value; draw(); } }),
+      selectEl([['', 'Tout le monde'], ['with', 'Avec accès'], ['without', 'Sans accès']], onlyAccess, { onchange: (e) => { onlyAccess = e.target.value; draw(); } }));
 
     // Name and company email. The email links the account to the same
     // person's account in the Tracker and QHSE.
@@ -156,13 +200,9 @@ const adminUsersView = {
         el('h1', {}, 'Utilisateurs et accès'),
         el('button', { class: 'btn primary', onclick: createUser }, 'Nouvel utilisateur')),
       el('p', { class: 'muted' }, 'Choisissez pour chaque personne les applications qu’elle peut ouvrir et son rôle dans chacune. Les changements sont enregistrés immédiatement.'),
-      el('div', { class: 'filters' }, search),
-      el('div', { class: 'table-wrap' }, el('table', { class: 'grid' },
-        el('thead', {}, el('tr', {},
-          el('th', {}, 'Utilisateur'),
-          apps.map((a) => el('th', {}, a.name)),
-          el('th', {}, 'Actif'), el('th', {}, 'Dernière connexion'), el('th', {}))),
-        tbody)));
+      el('div', { class: 'filters' }, search, tabs),
+      appBar,
+      el('div', { class: 'ua' }, list, detail, byApp));
     await load();
   },
 };

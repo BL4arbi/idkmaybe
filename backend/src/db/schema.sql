@@ -34,7 +34,10 @@ INSERT INTO apps (key, name, description, roles, sort_order) VALUES
   ('assistant', 'Assistant Tacquet',     'Consultations clients, archive des affaires', ARRAY['user', 'admin'], 4),
   ('stock',   'Stock',                   'Consommables, QR codes, alertes',       ARRAY['user', 'achat', 'gestionnaire'], 5),
   ('vehicules', 'Véhicules',             'Parc, réservations, contrôles techniques', ARRAY['user', 'gestionnaire'], 6),
-  ('matiere', 'Stock matière',           'Matière brute, demandes, retraits',      ARRAY['user', 'achat', 'gestionnaire'], 7)
+  ('matiere', 'Stock matière',           'Matière brute, demandes, retraits',      ARRAY['user', 'achat', 'gestionnaire'], 7),
+  ('pointage', 'Pointage',               'Heures de la semaine, planning, validation', ARRAY['user', 'planning', 'gestionnaire'], 8),
+  ('machines', 'Parc machines',          'Fiches machines, poids, disponibilités',  ARRAY['user', 'gestionnaire'], 9),
+  ('chantiers', 'Suivi de chantier',     'Préparation, journal, points ouverts',    ARRAY['user', 'gestionnaire'], 10)
 ON CONFLICT (key) DO UPDATE SET
   name = EXCLUDED.name,
   description = EXCLUDED.description,

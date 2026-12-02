@@ -8,6 +8,8 @@ import { Router } from 'express';
 import { pool } from '../db/pool.js';
 import { identify, tokenFrom } from '../auth.js';
 import { HttpError, wrap } from '../utils.js';
+import { normNom } from '../services/personnel.js';
+import { isoWeekOf, joursDe } from '../services/pointage.js';
 
 const router = Router();
 const TZ = 'Europe/Paris';
@@ -52,6 +54,33 @@ router.get('/', wrap(async (req, res) => {
     }
   }
 
+  // ── Véhicules : rappel dès J-2 d'une réservation confirmée, jusqu'à la prise du véhicule ──
+  // Pour la personne : « vous avez réservé ce véhicule » (la croix = compris, pour elle seule).
+  // Pour les gestionnaires : « tel véhicule est réservé par … » (la croix = véhicule remis, pour tous). Disparaît aussi tout seul
+  // dès que le véhicule est pris (prise enregistrée par la personne) ou quand la réservation se termine.
+  if (roles.vehicules) try {
+    const { rows } = await pool.query(
+      `SELECT r.id, r.user_id, r.created_by_id, r.user_nom, r.debut, r.fin, r.affaire, v.plaque, v.modele
+         FROM vehicule_reservations r JOIN vehicules v ON v.id = r.vehicule_id
+        WHERE r.statut = 'active' AND r.remis_at IS NULL AND r.fin > now() AND r.debut <= now() + interval '2 days'
+          AND NOT EXISTS (SELECT 1 FROM vehicule_usages u WHERE u.vehicule_id = r.vehicule_id AND u.debut >= r.debut - interval '2 days'
+                            AND (r.user_id IS NULL OR u.user_id = r.user_id))
+        ORDER BY r.debut LIMIT 60`);
+    const jour = (d) => new Date(d).toLocaleDateString('sv-SE', { timeZone: TZ });
+    const today = jour(new Date());
+    const quand = (d) => { const n = Math.round((new Date(`${jour(d)}T12:00:00Z`) - new Date(`${today}T12:00:00Z`)) / 86400000);
+      return n < 0 ? `devait être pris le ${fmt(d)}` : n === 0 ? `aujourd’hui à ${fmt(d).slice(-5)}` : n === 1 ? `demain à ${fmt(d).slice(-5)}` : `dans ${n} jours (${fmt(d)})`; };
+    for (const r of rows) {
+      const engin = `${r.plaque}${r.modele ? ` · ${r.modele}` : ''}`;
+      const periode = `${fmt(r.debut)} → ${fmt(r.fin)}${r.affaire ? ` · ${r.affaire}` : ''}`;
+      const mien = r.user_id === me.id || r.created_by_id === me.id;
+      if (mien) add({ app: 'vehicules', niveau: 'action', cle: 'rappel_ma_resa', vu: `resa:${r.id}:rappel`, vu_label: 'Compris', nombre: 1,
+        titre: `Rappel : vous avez réservé ${engin}`, lignes: [`Début ${quand(r.debut)}`, periode] });
+      else if (roles.vehicules === 'gestionnaire') add({ app: 'vehicules', niveau: 'action', cle: 'rappel_resa_gestion', vu: `resa:${r.id}:remis`, vu_label: 'Véhicule remis', nombre: 1,
+        titre: `${engin} réservé par ${r.user_nom}`, lignes: [`Début ${quand(r.debut)}`, periode] });
+    }
+  } catch (err) { console.warn('Rappels de réservation indisponibles :', err.message); }
+
   // ── Stock matière ──
   if (buyer(roles.matiere)) {
     const { rows } = await pool.query(
@@ -94,8 +123,58 @@ router.get('/', wrap(async (req, res) => {
     }
   }
 
+  // ── Suivi de chantier : ce qui m'est confié, et ce que l'équipe signale ──
+  if (roles.chantiers) try {
+    const moi = normNom(me.nom);
+    const { rows: pts } = await pool.query(
+      `SELECT p.texte, p.responsable_nom, p.echeance, c.nom AS chantier FROM chantier_points p JOIN chantiers c ON c.id = p.chantier_id
+        WHERE p.statut = 'ouvert' AND c.statut NOT IN ('termine', 'annule') AND p.responsable_nom IS NOT NULL ORDER BY p.echeance NULLS LAST LIMIT 500`);
+    const miens = pts.filter((p) => normNom(p.responsable_nom) === moi);
+    if (miens.length) {
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+      const retard = miens.filter((p) => p.echeance && p.echeance < today).length;
+      add({ app: 'chantiers', niveau: 'action', cle: 'chantier_points', nombre: miens.length,
+        titre: `${miens.length} point${miens.length > 1 ? 's' : ''} de chantier à traiter${retard ? ` (dont ${retard} en retard)` : ''}`,
+        lignes: miens.slice(0, 4).map((p) => `${p.chantier} · ${p.texte}${p.echeance ? ` · avant le ${day(p.echeance)}` : ''}`) });
+    }
+    const { rows: evs } = await pool.query(
+      `SELECT e.id, e.texte, e.user_id, e.user_nom, e.created_at, c.nom AS chantier,
+              (SELECT array_agg(m.nom) FROM chantier_membres m WHERE m.chantier_id = e.chantier_id) AS membres
+         FROM chantier_evenements e JOIN chantiers c ON c.id = e.chantier_id
+        WHERE e.type = 'probleme' AND e.created_at > now() - ${RECENT} AND c.statut NOT IN ('termine', 'annule') ORDER BY e.id DESC LIMIT 30`);
+    for (const e of evs) {
+      if (e.user_id === me.id || !(e.membres || []).some((n) => normNom(n) === moi)) continue;
+      add({ app: 'chantiers', niveau: 'info', cle: 'chantier_probleme', vu: `evt:${e.id}:probleme`, nombre: 1,
+        titre: `Problème signalé sur ${e.chantier}`, lignes: [`${e.user_nom} · ${fmt(e.created_at)}`, e.texte.slice(0, 140)] });
+    }
+  } catch (err) { console.warn('Notifications chantiers indisponibles :', err.message); }
+
+  // ── Pointage : la semaine passée à signer ; pour la gestion, les feuilles signées à saisir ──
+  if (roles.pointage) try {
+    const lundi = new Date(`${new Date().toLocaleDateString('sv-SE', { timeZone: TZ })}T12:00:00Z`);
+    const prec = isoWeekOf(new Date(lundi.getTime() - 7 * 86400000));
+    const { rows } = await pool.query('SELECT statut FROM pointages WHERE user_id = $1 AND annee = $2 AND semaine = $3', [me.id, prec.annee, prec.semaine]);
+    if (!rows[0] || rows[0].statut === 'brouillon') {
+      const j = joursDe(prec.annee, prec.semaine);
+      add({ app: 'pointage', niveau: 'action', cle: 'pointage_a_signer', nombre: 1, titre: `Pointage de la semaine ${prec.semaine} à signer`,
+        lignes: [`Du ${day(j[0].jour)} au ${day(j[6].jour)}${rows[0] ? ' : brouillon enregistré, pas encore signé' : ' : pas encore commencé'}`] });
+    }
+    const { rows: msg } = await pool.query(
+      `SELECT p.annee, p.semaine, count(*)::int AS n FROM pointage_notes n JOIN pointages p ON p.id = n.pointage_id
+        WHERE p.user_id = $1 AND n.lu_at IS NULL AND n.auteur_id <> $1 GROUP BY p.annee, p.semaine ORDER BY p.annee DESC, p.semaine DESC LIMIT 5`, [me.id]);
+    if (msg.length) {
+      const total = msg.reduce((s, x) => s + x.n, 0);
+      add({ app: 'pointage', niveau: 'action', cle: 'pointage_messages', nombre: total, titre: `${total} message${total > 1 ? 's' : ''} de la gestion sur votre pointage`,
+        lignes: msg.map((x) => `Semaine ${x.semaine} (${x.annee})`) });
+    }
+    if (roles.pointage === 'gestionnaire') {
+      const { rows: n } = await pool.query("SELECT count(*)::int AS n FROM pointages WHERE statut = 'signe'");
+      if (n[0].n) add({ app: 'pointage', niveau: 'action', cle: 'pointages_a_saisir', nombre: n[0].n, titre: `${n[0].n} feuille${n[0].n > 1 ? 's' : ''} de pointage signée${n[0].n > 1 ? 's' : ''} à saisir`, lignes: [] });
+    }
+  } catch (err) { console.warn('Notifications pointage indisponibles :', err.message); }
+
   const aTraiter = items.filter((i) => i.niveau === 'action').reduce((s, i) => s + i.nombre, 0);
-  const apps = ['vehicules', 'stock', 'matiere'].filter((k) => roles[k]).concat(roles.qhse === 'admin' ? ['qhse'] : []);
+  const apps = ['vehicules', 'stock', 'matiere', 'machines', 'chantiers', 'pointage'].filter((k) => roles[k]).concat(roles.qhse === 'admin' ? ['qhse'] : []);
   res.json({ a_traiter: aTraiter, total: items.length, nom: me.nom, apps, items });
 }));
 
@@ -104,7 +183,13 @@ router.post('/vu', wrap(async (req, res) => {
   const me = await identify(tokenFrom(req));
   if (!me) throw new HttpError(401, 'Connexion requise.');
   const cle = String((req.body || {}).cle || '');
-  if (!/^(resa|demande):\d+:[a-z_]+$/.test(cle)) throw new HttpError(400, 'Notification inconnue.');
+  if (!/^(resa|demande|evt):\d+:[a-z_]+$/.test(cle)) throw new HttpError(400, 'Notification inconnue.');
+  // « Véhicule remis » : seule la gestion peut le dire, et ça retire l'alerte pour tous les gestionnaires.
+  const remis = /^resa:(\d+):remis$/.exec(cle);
+  if (remis) {
+    if (me.roles.vehicules !== 'gestionnaire') throw new HttpError(403, 'Réservé aux gestionnaires du parc de véhicules.');
+    await pool.query('UPDATE vehicule_reservations SET remis_at = now(), remis_par_nom = $2 WHERE id = $1 AND remis_at IS NULL', [Number(remis[1]), me.nom]);
+  }
   await pool.query('INSERT INTO notif_vues (user_id, cle) VALUES ($1, $2) ON CONFLICT DO NOTHING', [me.id, cle]);
   res.json({ ok: true });
 }));

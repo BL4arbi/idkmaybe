@@ -16,6 +16,15 @@ export function parseCookies(header = '') {
   return out;
 }
 
+// Liste envoyée par un écran (lignes d'une commande...) : absente = vide ; autre chose qu'une liste d'objets = refus 400 (et non une erreur 500).
+export function listOf(value, nom = 'lignes') {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 500 || value.some((l) => !l || typeof l !== 'object' || Array.isArray(l))) {
+    throw new HttpError(400, `Liste « ${nom} » invalide.`);
+  }
+  return value;
+}
+
 // Quantity from user input: a finite number, at most 3 decimals.
 export function toQuantity(value, { allowZero = false } = {}) {
   const n = typeof value === 'string' ? Number(value.replace(',', '.')) : value;

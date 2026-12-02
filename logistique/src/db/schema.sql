@@ -252,6 +252,10 @@ ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS decide_at TIMESTAMPTZ
 ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS motif_refus TEXT;
 CREATE INDEX IF NOT EXISTS vehicule_resa_attente_idx ON vehicule_reservations (created_at) WHERE statut = 'en_attente';
 
+-- Rappel avant la sortie : la gestion marque « véhicule remis » (remis_at) pour retirer l'alerte à tous les gestionnaires.
+ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS remis_at TIMESTAMPTZ;
+ALTER TABLE vehicule_reservations ADD COLUMN IF NOT EXISTS remis_par_nom TEXT;
+
 -- Réponses à ses demandes que la personne a fermées avec la croix (par personne ; clé = « resa:12:refusee »…).
 CREATE TABLE IF NOT EXISTS notif_vues (
   user_id INT NOT NULL,
@@ -365,3 +369,6 @@ CREATE TABLE IF NOT EXISTS matiere_mouvements (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS matiere_mouvements_piece_idx ON matiere_mouvements (piece_id, id DESC);
+
+-- Charge utile des véhicules (kg) : sert à vérifier que les machines d'un chantier peuvent être transportées.
+ALTER TABLE vehicules ADD COLUMN IF NOT EXISTS charge_utile_kg INT CHECK (charge_utile_kg IS NULL OR charge_utile_kg >= 0);

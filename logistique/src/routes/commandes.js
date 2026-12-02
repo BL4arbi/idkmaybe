@@ -9,7 +9,7 @@ import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
 import { pool } from '../db/pool.js';
 import { requireApp } from '../auth.js';
-import { HttpError, wrap, toQuantity } from '../utils.js';
+import { HttpError, wrap, toQuantity, listOf } from '../utils.js';
 import { recordMovement } from '../services/stock.js';
 import { logHistory, historyOf, updateRecord } from '../services/modifs.js';
 
@@ -175,7 +175,7 @@ router.post('/', manager, wrap(async (req, res) => {
     const f = await client.query('SELECT id, actif FROM fournisseurs WHERE id = $1', [fournisseurId]);
     if (!f.rows[0]) throw new HttpError(400, 'Fournisseur inconnu.');
     const c = await newCommande(client, { fournisseurId, commentaire: clean(b.commentaire), dateAttendue: clean(b.date_attendue) }, req.user);
-    for (const l of b.lignes || []) {
+    for (const l of listOf(b.lignes)) {
       await client.query(
         'INSERT INTO commande_lignes (commande_id, article_id, quantite_commandee) VALUES ($1, $2, $3) ON CONFLICT (commande_id, article_id) DO NOTHING',
         [c.id, Number(l.article_id), qty(l.quantite)]);
@@ -342,7 +342,7 @@ router.post('/:id/reception', user, wrap(async (req, res) => {
   if (!c.rows[0]) throw new HttpError(404, 'Commande introuvable');
   const recus = [];
   const erreurs = [];
-  for (const l of req.body?.lignes || []) {
+  for (const l of listOf(req.body?.lignes)) {
     if (!(Number(l.quantite) > 0)) continue; // ligne laissée à 0 : non reçue
     try {
       const r = await pool.query(

@@ -23,7 +23,7 @@ function publicUser(u) {
 // admin page, and the user replaces it at their next login.
 router.post('/login', wrap(async (req, res) => {
   const { identifier, password } = req.body || {};
-  if (!identifier || !password) {
+  if (typeof identifier !== 'string' || typeof password !== 'string' || !identifier || !password || password.length > 256) {
     return res.status(400).json({ error: "L'identifiant et le mot de passe sont obligatoires" });
   }
   const login = String(identifier).toLowerCase().trim();
@@ -58,7 +58,7 @@ router.get('/annuaire', requireAuth, wrap(async (_req, res) => {
 
 router.post('/change-password', requireAuth, wrap(async (req, res) => {
   const { current_password, new_password } = req.body || {};
-  if (!current_password || !new_password) {
+  if (typeof current_password !== 'string' || typeof new_password !== 'string' || !current_password || !new_password || new_password.length > 256) {
     return res.status(400).json({ error: "L'ancien et le nouveau mot de passe sont obligatoires" });
   }
   if (new_password.length < 6) {

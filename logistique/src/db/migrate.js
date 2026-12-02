@@ -29,6 +29,13 @@ export async function migrate() {
   await ensureDatabase();
   await pool.query(readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
   console.log('Schema applied.');
+  // Modules récents : une erreur ici ne doit pas empêcher le Stock / les Véhicules de démarrer.
+  try {
+    await pool.query(readFileSync(path.join(__dirname, 'schema-modules.sql'), 'utf8'));
+    console.log('Modules schema applied.');
+  } catch (err) {
+    console.error('ATTENTION : le schéma des nouveaux modules (pointage, machines, chantiers) a échoué :', err.message);
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
