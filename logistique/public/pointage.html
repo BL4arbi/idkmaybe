@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointage Tacquet</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .pt td, .pt th { padding: 3px 5px; vertical-align: middle; text-align: left; }
+  .pt input, .pt select { width: 100%; min-width: 0; box-sizing: border-box; padding: 3px 6px; height: 28px; font-size: 13px; }
+  .pt input[type=time] { width: 96px; }
+  .pt .plage { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .pt .vq { display: flex; gap: 4px; }
+  .pt .vq input { min-width: 90px; }
+  .pt .num { width: 56px; text-align: right; }
+  .pt .jour { font-weight: 700; white-space: nowrap; }
+  .pt .jour small { display: block; font-weight: 400; color: var(--muted); }
+  .pt tr.sep td { border-top: 2px solid var(--border); }
+  .pt .calc { text-align: right !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .pt tfoot td { font-weight: 700; border-top: 2px solid var(--border); }
+  .pt .sug { font-size: 12px; color: var(--muted); }
+  [hidden] { display: none !important; }
+  table.pl td, table.pl th { font-size: 12px; padding: 4px 6px; min-width: 88px; vertical-align: top; border-bottom: 1px solid color-mix(in srgb, var(--text) 26%, transparent); }
+  table.pl td.nom { min-width: 170px; position: sticky; left: 0; background: var(--panel); font-size: 13px; }
+  table.pl tr.grp td { position: sticky; left: 0; background: var(--neutral-bg); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; border-top: 2px solid var(--border); }
+  .plwrap { min-width: 1010px; padding: 10px; }
+  .plsec { border: 1px solid var(--border); border-radius: 8px; overflow: clip; margin-bottom: 14px; background: var(--panel); }
+  .plsec h4 { margin: 0; padding: 8px 12px; display: flex; justify-content: space-between; align-items: baseline; background: var(--neutral-bg); border-bottom: 2px solid var(--border); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; position: sticky; left: 0; }
+  .plsec h4 small { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); font-size: 12px; }
+  table.pl { border-collapse: collapse; }
+  .plsec table.pl { table-layout: fixed; width: 100%; }
+  .plsec table.pl td.nom, .plsec table.pl th:first-child { width: 170px; }
+  table.pl th.we { background: var(--neutral-bg); }
+  table.pl td.we { background: var(--neutral-bg); }
+  table.pl tr.moi td { background: var(--accent-bg); }
+  table.pl .blk { padding: 2px 5px; border-radius: 3px; margin: 1px 0; font-weight: 600; }
+  table.pl .blk i { opacity: .7; font-style: normal; font-weight: 400; font-size: 10px; margin-right: 4px; }
+  .scroll-x { overflow-x: auto; }
+  .pt select.mini { display: block; width: 118px; height: 24px; margin-top: 4px; padding: 1px 4px; font-size: 11px; font-weight: 400; }
+  .pt .jour select.mini + select.mini { color: var(--muted); }
+  .cpt { padding: 10px 14px; margin-bottom: 10px; }
+  .cpt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 8px 0 6px; }
+  .cpt .cbig { font-size: 22px; font-weight: 700; }
+  .cpt .cbig small { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .cpt .neg { color: #c8102e; }
+  .notes { padding: 8px 14px; margin: 8px 0; }
+  .notes .note { padding: 6px 0; border-top: 1px solid var(--border); }
+  .notes .note.new { background: rgba(200, 16, 46, .08); padding-left: 8px; border-left: 3px solid #c8102e; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; margin: 0 6px 6px 0; border: 1px solid var(--border); border-radius: 14px; }
+  .chip .x { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; color: var(--muted); }
+  .hint { margin: 6px 0 0; padding: 6px 10px; border-left: 3px solid #1d4fa8; background: rgba(29, 79, 168, .08); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="desk">
+  <div class="top">
+    <img src="/logo.png" alt="Tacquet">
+    <h1 style="font-size:20px">Pointage</h1>
+    <span class="badge" id="who"></span>
+    <span class="grow"></span>
+    <button class="btn small" id="theme">◐ Mode jour / sombre</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"></div>
+</div>
+<div id="modal-root"></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/pointage.js"></script>
+</body>
+</html>

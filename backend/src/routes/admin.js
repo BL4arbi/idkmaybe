@@ -101,6 +101,7 @@ router.patch('/users/:id', wrap(async (req, res) => {
     `UPDATE users SET
        full_name     = COALESCE($2, full_name),
        active        = COALESCE($3, active),
+       token_version = token_version + CASE WHEN $3 = FALSE THEN 1 ELSE 0 END,
        username      = CASE WHEN $4::text IS NOT NULL AND username = company_email THEN $4 ELSE username END,
        company_email = COALESCE($4, company_email)
      WHERE id = $1
@@ -116,7 +117,7 @@ router.post('/users/:id/reset-password', wrap(async (req, res) => {
   if (error) return res.status(400).json({ error });
   const password_hash = await hashPassword(password);
   const { rows } = await pool.query(
-    `UPDATE users SET password_hash = $2, must_change_password = TRUE
+    `UPDATE users SET password_hash = $2, must_change_password = TRUE, token_version = token_version + 1
       WHERE id = $1 RETURNING ${USER_FIELDS}`,
     [Number(req.params.id), password_hash]
   );

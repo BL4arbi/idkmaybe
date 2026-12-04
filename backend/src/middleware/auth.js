@@ -11,12 +11,15 @@ export async function requireAuth(req, res, next) {
     // Re-read the user on every request so disabling an account or removing
     // admin rights takes effect immediately, not when the token expires.
     const { rows } = await pool.query(
-      `SELECT id, full_name, username, company_email, is_admin, active, must_change_password
+      `SELECT id, full_name, username, company_email, is_admin, active, must_change_password, token_version
          FROM users WHERE id = $1`,
       [payload.sub]
     );
     const user = rows[0];
     if (!user || !user.active) return res.status(401).json({ error: 'Session invalide' });
+    // Mot de passe changé / réinitialisé ou compte désactivé depuis l'émission du jeton : la session est coupée.
+    // (Un ancien jeton sans `ver` vaut 0.)
+    if ((payload.ver ?? 0) !== user.token_version) return res.status(401).json({ error: 'Session expirée, reconnectez-vous' });
     req.user = user;
     next();
   } catch {

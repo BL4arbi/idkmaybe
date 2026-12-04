@@ -12,7 +12,7 @@ async function main() {
   }
   const password_hash = await hashPassword(password);
   const { rowCount } = await pool.query(
-    `UPDATE users SET password_hash = $1, is_admin = TRUE, active = TRUE, must_change_password = FALSE
+    `UPDATE users SET password_hash = $1, is_admin = TRUE, active = TRUE, must_change_password = FALSE, token_version = token_version + 1
       WHERE username = 'admin'`,
     [password_hash]
   );

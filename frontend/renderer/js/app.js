@@ -72,10 +72,12 @@ const app = {
         return;
       }
       try {
-        await api.post('/api/auth/change-password', {
+        const done = await api.post('/api/auth/change-password', {
           current_password: $('change-current').value,
           new_password: $('change-new').value,
         });
+        // Les autres sessions sont coupées par le serveur : on garde celle-ci avec le nouveau jeton.
+        if (done.token) api.token = done.token;
         e.target.reset();
         const me = await api.get('/api/auth/me');
         await this.enter({ token: api.token, ...me });
@@ -285,7 +287,15 @@ const app = {
         return;
       }
       try {
-        await api.post('/api/auth/change-password', { current_password: current.value, new_password: next.value });
+        const done = await api.post('/api/auth/change-password', { current_password: current.value, new_password: next.value });
+        // Nouveau jeton : mémoire de l'API, session enregistrée, apps et notifications.
+        if (done.token) {
+          api.token = done.token;
+          this.session.token = done.token;
+          notifs.token = done.token;
+          await this.saveSession();
+          await window.hub.setIdentity({ token: done.token, user: this.session.user, apps: this.session.apps.map((a) => ({ key: a.key, role: a.role })) });
+        }
         close();
         toast('Mot de passe mis à jour', 'success');
       } catch (err) {

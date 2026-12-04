@@ -21,6 +21,8 @@ if (-not (Test-Path .env)) {
   if (-not $pgUser) { $pgUser = 'postgres' }
   $pgPassword = Read-Host "Mot de passe Postgres de cet utilisateur (le même que pour le Tracker)"
   $domain = Read-Host "Domaine email autorisé, ex. tacquet.fr (vide = tous)"
+  $adminSecure = Read-Host "Mot de passe initial du compte admin (vide = généré et affiché une fois dans les logs)" -AsSecureString
+  $adminPw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($adminSecure))
 
   $bytes = New-Object byte[] 48
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -32,6 +34,7 @@ if (-not (Test-Path .env)) {
     "DATABASE_URL=postgres://${pgUser}:${pw}@192.168.0.134:5432/tacquet_hub"
     "JWT_SECRET=$secret"
     "JWT_EXPIRES_IN=30d"
+    "ADMIN_INITIAL_PASSWORD=$adminPw"
     "ALLOWED_EMAIL_DOMAIN=$domain"
     "UPLOAD_DIR=./uploads"
   ) | Set-Content -Path .env -Encoding ascii

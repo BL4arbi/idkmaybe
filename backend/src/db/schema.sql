@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS users (
   created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Incrémenté quand le mot de passe change (ou est réinitialisé) ou que le compte est désactivé :
+-- tous les jetons déjà émis (30 jours) cessent alors de fonctionner.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 0;
+
 -- The tools the Hub can open. `roles` lists the roles that make sense inside
 -- each tool (they mirror the roles the tools already use on their own side).
 CREATE TABLE IF NOT EXISTS apps (

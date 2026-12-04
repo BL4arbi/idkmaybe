@@ -5,8 +5,12 @@ import { signSessionToken } from '../services/tokens.js';
 import { requireAuth } from '../middleware/auth.js';
 import { wrap } from '../utils/wrap.js';
 import { appsForUser } from '../utils/access.js';
+import { attente, echec, succes } from '../middleware/loginLimit.js';
 
 const router = Router();
+
+// Hash factice : un identifiant inconnu coûte le même temps de calcul qu'un mot de passe faux (pas de fuite sur les comptes existants).
+const FAUX_HASH = hashPassword('faux-mot-de-passe-pour-lisser-le-temps');
 
 function publicUser(u) {
   return {
@@ -27,15 +31,23 @@ router.post('/login', wrap(async (req, res) => {
     return res.status(400).json({ error: "L'identifiant et le mot de passe sont obligatoires" });
   }
   const login = String(identifier).toLowerCase().trim();
+  const ip = req.ip || req.socket?.remoteAddress || '?';
+  const minutes = attente(ip, login);
+  if (minutes) {
+    return res.status(429).json({ error: `Trop de tentatives de connexion. Réessayez dans ${minutes} minute${minutes > 1 ? 's' : ''}.` });
+  }
   const { rows } = await pool.query(
     'SELECT * FROM users WHERE username = $1 OR company_email = $1 LIMIT 1',
     [login]
   );
   const user = rows[0];
-  if (!user || !(await verifyPassword(password, user.password_hash))) {
+  const ok = await verifyPassword(password, user ? user.password_hash : await FAUX_HASH);
+  if (!user || !ok) {
+    echec(ip, login);
     return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
   }
   if (!user.active) return res.status(403).json({ error: 'Ce compte est désactivé' });
+  succes(ip, login);
 
   await pool.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
   res.json({
@@ -72,11 +84,13 @@ router.post('/change-password', requireAuth, wrap(async (req, res) => {
     return res.status(400).json({ error: 'Mot de passe actuel incorrect' });
   }
   const password_hash = await hashPassword(new_password);
-  await pool.query(
-    'UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2',
+  // Les autres sessions (30 jours) sont coupées ; celle-ci continue grâce au nouveau jeton renvoyé.
+  const { rows: maj } = await pool.query(
+    `UPDATE users SET password_hash = $1, must_change_password = FALSE, token_version = token_version + 1
+      WHERE id = $2 RETURNING id, username, is_admin, token_version`,
     [password_hash, req.user.id]
   );
-  res.json({ message: 'Mot de passe mis à jour.' });
+  res.json({ message: 'Mot de passe mis à jour.', token: signSessionToken(maj[0]) });
 }));
 
 export default router;

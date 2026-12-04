@@ -24,7 +24,9 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://postgres:localtest@db:5432/tacquet_hub
-      JWT_SECRET: local-test-only-not-for-production
+      JWT_SECRET: local-test-only-not-for-production-0123456789abcdef
+      # Mot de passe initial du compte admin de la pile de test (6 caractères min.) : export TEST_ADMIN_PASSWORD=... avant 'docker compose up'
+      ADMIN_INITIAL_PASSWORD: ${TEST_ADMIN_PASSWORD:?Définissez TEST_ADMIN_PASSWORD}
     ports:
       - "4100:4100"
     volumes:

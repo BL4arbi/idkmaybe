@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pointage Tacquet</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  [hidden] { display: none !important; }
+  .wk { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .wk .mid { flex: 1; text-align: center; line-height: 1.25; }
+  .wk .btn { font-size: 20px; padding: 10px 16px; }
+  .day { padding: 0; overflow: hidden; }
+  .day > .hd { display: flex; align-items: center; gap: 10px; padding: 14px; cursor: pointer; min-height: 56px; }
+  .day > .hd .nm { width: 64px; font-weight: 700; color: var(--text-h); }
+  .day > .hd .nm small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .day > .hd .sum { flex: 1; font-size: 14px; color: var(--muted); }
+  .day > .hd .tot { font-weight: 700; color: var(--text-h); white-space: nowrap; }
+  .day.today { border-color: var(--accent); }
+  .day .bd { padding: 0 14px 14px; border-top: 1px solid var(--border); }
+  .day label.f { display: block; margin-top: 10px; font-size: 13px; color: var(--muted); }
+  .day label.f > input, .day label.f > select { display: block; margin-top: 3px; }
+  .plg { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ph input[type=time], .ph input[inputmode], .ph input:not([type]) { font-size: 18px; padding: 12px; width: 100%; box-sizing: border-box; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { border: 1px solid var(--border); background: var(--panel); color: var(--text); border-radius: 99px; padding: 8px 14px; font-size: 15px; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .day details { margin-top: 10px; }
+  .day summary { padding: 10px 0; font-size: 15px; color: var(--text-h); cursor: pointer; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 1px solid var(--border); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); z-index: 5; }
+  .bar .in { max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 8px; }
+  .bar .tt { flex: 1; font-size: 13px; line-height: 1.25; }
+  .bar .tt b { font-size: 18px; color: var(--text-h); }
+  .bar .btn { font-size: 16px; padding: 12px 14px; }
+  .cpt2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .cpt2 b { font-size: 20px; color: var(--text-h); }
+  .note2 { border-left: 4px solid var(--info); padding-left: 10px; margin: 6px 0; }
+  .note2.new { border-color: var(--warning); background: var(--warning-bg); }
+</style>
+</head>
+<body>
+<main class="ph" id="app"><p class="muted">Chargement…</p></main>
+<script src="/assets/common.js"></script>
+<script src="/assets/mp.js"></script>
+</body>
+</html>

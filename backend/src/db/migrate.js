@@ -2,13 +2,22 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import pg from 'pg';
-import { hashPassword } from '../utils/password.js';
+import crypto from 'node:crypto';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 import { pool } from './pool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Built-in admin account, created only when the Hub has no admin at all.
-const DEFAULT_ADMIN = { username: 'admin', password: 'admin123' };
+// Built-in admin account, created only when the Hub has no admin at all. Its first password comes from
+// ADMIN_INITIAL_PASSWORD (.env); without it, a random one is generated and printed ONCE in the logs.
+// Either way the account must change it at its first login.
+const ADMIN_USERNAME = 'admin';
+// Ancien mot de passe par défaut (publié dans l'historique Git) : tout compte « admin » qui l'a encore doit le changer.
+const ANCIEN_DEFAUT = ['admin', '123'].join('');
+const randomPassword = () => {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.randomBytes(16), (b) => chars[b % chars.length]).join('');
+};
 
 // First start on a server: the Hub's own database doesn't exist yet. Create
 // it (and only it) through the server's default "postgres" database.
@@ -37,14 +46,25 @@ async function migrate() {
 
   const { rows } = await pool.query('SELECT 1 FROM users WHERE is_admin LIMIT 1');
   if (!rows.length) {
-    const password_hash = await hashPassword(DEFAULT_ADMIN.password);
+    const fromEnv = String(process.env.ADMIN_INITIAL_PASSWORD || '').trim();
+    const initial = fromEnv || randomPassword();
+    const password_hash = await hashPassword(initial);
     const { rows: created } = await pool.query(
       `INSERT INTO users (full_name, username, password_hash, is_admin, must_change_password)
-       VALUES ('Administrateur', $1, $2, TRUE, FALSE)
+       VALUES ('Administrateur', $1, $2, TRUE, TRUE)
        ON CONFLICT (username) DO UPDATE SET is_admin = TRUE, active = TRUE
        RETURNING id`,
-      [DEFAULT_ADMIN.username, password_hash]
+      [ADMIN_USERNAME, password_hash]
     );
+    if (!fromEnv) {
+      console.log('==================================================================');
+      console.log(` Compte « ${ADMIN_USERNAME} » créé. Mot de passe temporaire (affiché UNE SEULE FOIS) :`);
+      console.log(`   ${initial}`);
+      console.log(' Connectez-vous avec : il vous sera demandé de le changer.');
+      console.log('==================================================================');
+    } else {
+      console.log(`Compte « ${ADMIN_USERNAME} » créé avec ADMIN_INITIAL_PASSWORD (à changer à la première connexion).`);
+    }
     // The admin gets every app, with the highest role in each.
     await pool.query(
       `INSERT INTO user_app_access (user_id, app_key, role)
@@ -52,7 +72,14 @@ async function migrate() {
        ON CONFLICT (user_id, app_key) DO NOTHING`,
       [created[0].id]
     );
-    console.log(`Default admin account created: ${DEFAULT_ADMIN.username}`);
+  }
+
+  // Rattrapage des installations existantes : si « admin » a encore l'ancien mot de passe par défaut (public dans Git),
+  // il devra le changer à sa prochaine connexion, et ses sessions en cours sont coupées.
+  const { rows: adm } = await pool.query('SELECT id, password_hash, must_change_password FROM users WHERE username = $1', [ADMIN_USERNAME]);
+  if (adm[0] && !adm[0].must_change_password && await verifyPassword(ANCIEN_DEFAUT, adm[0].password_hash)) {
+    await pool.query('UPDATE users SET must_change_password = TRUE, token_version = token_version + 1 WHERE id = $1', [adm[0].id]);
+    console.log('ATTENTION : le compte « admin » avait encore l’ancien mot de passe par défaut. Changement obligatoire à la prochaine connexion.');
   }
   await pool.end();
 }

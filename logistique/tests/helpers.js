@@ -27,9 +27,20 @@ export async function call(base, method, url, { token, body, raw, headers = {} }
 export const hub = (m, u, o) => call(HUB, m, u, o);
 export const api = (m, u, o) => call(LOG, m, '/api' + u, o);
 
+// Le compte « admin » de la pile locale : son mot de passe initial est celui de ADMIN_INITIAL_PASSWORD (variable donnée au Hub de test,
+// reprise ici en TEST_ADMIN_PASSWORD). Il doit être changé à la première connexion : on le fait une fois, puis on utilise le nouveau.
 export async function adminToken() {
-  const r = await hub('POST', '/api/auth/login', { body: { identifier: 'admin', password: 'admin123' } });
-  if (r.status !== 200) throw new Error('Hub admin login failed: is the local stack running? ' + JSON.stringify(r.data));
+  const initial = process.env.TEST_ADMIN_PASSWORD;
+  if (!initial) throw new Error('Définissez TEST_ADMIN_PASSWORD (le mot de passe initial du compte admin de la pile locale).');
+  const changed = initial + '-Tests42';
+  let r = await hub('POST', '/api/auth/login', { body: { identifier: 'admin', password: changed } });
+  if (r.status !== 200) {
+    r = await hub('POST', '/api/auth/login', { body: { identifier: 'admin', password: initial } });
+    if (r.status !== 200) throw new Error('Hub admin login failed: is the local stack running? ' + JSON.stringify(r.data));
+    const done = await hub('POST', '/api/auth/change-password', { token: r.data.token, body: { current_password: initial, new_password: changed } });
+    if (done.status !== 200) throw new Error('Hub admin password change failed: ' + JSON.stringify(done.data));
+    r = await hub('POST', '/api/auth/login', { body: { identifier: 'admin', password: changed } });
+  }
   const token = r.data.token;
   // The admin gets the Stock app (what an administrator does in the Hub).
   await hub('PUT', `/api/admin/users/${r.data.user.id}/access`, { token, body: { access: { stock: 'gestionnaire' } } });
@@ -46,8 +57,8 @@ export async function makeUser(admin, role, { changePassword = true, access } = 
   const login = await hub('POST', '/api/auth/login', { body: { identifier: email, password: 'Temp1234' } });
   let token = login.data.token;
   if (changePassword) {
-    await hub('POST', '/api/auth/change-password', { token, body: { current_password: 'Temp1234', new_password: 'Final1234' } });
-    token = (await hub('POST', '/api/auth/login', { body: { identifier: email, password: 'Final1234' } })).data.token;
+    await hub('POST', '/api/auth/change-password', { token, body: { current_password: 'Temp1234', new_password: 'Final-12345' } });
+    token = (await hub('POST', '/api/auth/login', { body: { identifier: email, password: 'Final-12345' } })).data.token;
   }
   return { id: user.id, email, token, nom: user.full_name };
 }

@@ -9,6 +9,7 @@
     "start": "node scripts/sync-apps.js && electron .",
     "sync-apps": "node scripts/sync-apps.js",
     "build": "node scripts/sync-apps.js && electron-builder --publish=never",
+    "ship": "node scripts/ship.js",
     "update": "node scripts/release.js",
     "release": "node scripts/release.js",
     "upload": "node scripts/upload-release.js"

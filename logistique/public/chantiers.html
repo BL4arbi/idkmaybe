@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi de chantier Tacquet</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+  .ev { padding: 8px 12px; border-bottom: 1px solid var(--border); border-left: 4px solid var(--border); }
+  .ev.fait { border-left-color: var(--success); } .ev.decision { border-left-color: var(--info); }
+  .ev.probleme { border-left-color: var(--danger); } .ev.changement { border-left-color: var(--warning); }
+  .ev .meta { font-size: 12px; color: var(--muted); }
+  .grid2 { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+  .sec { padding: 12px; margin-bottom: 12px; }
+  .sec h3 { margin: 0 0 8px; font-size: 15px; }
+  .pt-item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .pt-item.clos { opacity: .55; text-decoration: line-through; }
+</style>
+</head>
+<body>
+<div class="desk">
+  <div class="top">
+    <img src="/logo.png" alt="Tacquet">
+    <h1 style="font-size:20px">Suivi de chantier</h1>
+    <span class="badge" id="who"></span>
+    <span class="grow"></span>
+    <button class="btn small" id="theme">◐ Mode jour / sombre</button>
+  </div>
+  <div id="view"></div>
+</div>
+<div id="modal-root"></div>
+<script src="/assets/common.js"></script>
+<script src="/assets/chantiers.js"></script>
+</body>
+</html>

@@ -10,7 +10,8 @@
     "dev": "node --watch src/server.js",
     "start": "node src/db/migrate.js && node src/server.js",
     "migrate": "node src/db/migrate.js",
-    "reset-admin": "node src/scripts/reset-admin.js"
+    "reset-admin": "node src/scripts/reset-admin.js",
+    "test": "node --test tests/security.test.js"
   },
   "dependencies": {
     "cors": "^2.8.5",
